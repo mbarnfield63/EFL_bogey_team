@@ -8,4 +8,8 @@
 
 **ELO expectation**: the result a Club was expected to get in a Meeting, given both sides' ratings just before kick-off.
 
-**Bogey team**: the Opponent, among those met at least twice, against which a Club most under-performs its ELO expectation across all Meetings. A defeat by a weaker Opponent counts more than a defeat by a stronger one.
+**Points shortfall**: in one Meeting, the points a Club was expected to take from its ELO expectation minus the points it actually took (3 for a win, 1 for a draw, 0 for a defeat). Positive means the Club did worse than expected, so a defeat by a weaker Opponent gives a bigger shortfall than a defeat by a stronger one.
+
+**Bogey score**: a Club's average Points shortfall against one Opponent, pulled toward zero when there are few Meetings so that one or two shock results do not dominate. Shown on the page as "points dropped per game against ELO expectation".
+
+**Bogey team**: the Opponent, among those met at least twice, with the highest Bogey score for a Club. If no Opponent has a positive Bogey score the Club has no real bogey, and the page says so.
