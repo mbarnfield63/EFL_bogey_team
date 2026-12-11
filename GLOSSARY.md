@@ -4,7 +4,7 @@
 
 **Opponent**: any club a Club has met, including clubs now outside the 92.
 
-**Meeting**: one competitive match between a Club and an Opponent, in a league or (where data exists) a cup.
+**Meeting**: one competitive match between a Club and an Opponent in the league, the FA Cup, the League Cup, the EFL Trophy or the play-offs. Each replay and each leg is its own Meeting. Friendlies, the Community Shield and other minor cups are not Meetings.
 
 **ELO expectation**: the result a Club was expected to get in a Meeting, given both sides' ratings just before kick-off.
 
