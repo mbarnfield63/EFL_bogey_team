@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: bogey page</title>
+<!--
+  PROTOTYPE, throwaway. Lives on branch prototype/bogey-page only, never main.
+  Question: what should the bogey page look like and how should it behave?
+  Three structurally different variants on one page, switch with ?variant=A|B|C,
+  the bottom bar, or the arrow keys. All data is STUB data, generated in the
+  browser in the export shape (index.json + clubs/<club_id>.json). Numbers mean nothing.
+  Open by double-clicking; no server needed.
+-->
+<style>
+  :root { --bg:#fff; --fg:#1c1c1e; --mut:#6b6b70; --line:#e4e4e8; --card:#f7f7f9; --acc:#b509ac; --bad:#c0392b; --good:#1e8449; --draw:#8a8a8f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1c1e; --fg:#eee; --mut:#9a9aa0; --line:#333338; --card:#252528; --acc:#e05fd6; --bad:#ff6b5b; --good:#4cd07d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  h1,h2,h3 { margin:0 0 .4em; font-weight:600; } h2 { font-size:1.05rem; } h3 { font-size:.9rem; color:var(--mut); text-transform:uppercase; letter-spacing:.04em; }
+  button { font:inherit; cursor:pointer; } a { color:var(--acc); }
+  .mut { color:var(--mut); } .bad { color:var(--bad); } .good { color:var(--good); } .num { font-variant-numeric:tabular-nums; }
+  .grid { display:grid; grid-template-columns:230px minmax(0,1fr) 300px; grid-template-rows:auto auto 1fr; gap:0 18px; height:100vh; padding:0 18px; }
+  .picker { grid-row:1 / 4; overflow:auto; border-right:1px solid var(--line); padding:14px 12px 80px 0; }
+  .picker input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); margin-bottom:8px; }
+  .picker .lg { font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin:12px 0 4px; }
+  .picker .club { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); padding:4px 6px; border-radius:5px; }
+  .picker .club:hover { background:var(--card); } .picker .club.on { background:var(--acc); color:#fff; }
+  .picker .club small { display:block; color:var(--mut); font-size:.72rem; } .picker .club.on small { color:#fde; }
+  .centre { overflow:auto; padding:14px 0 80px; grid-row:1 / 4; }
+  .right { grid-row:1 / 4; overflow:auto; border-left:1px solid var(--line); padding:14px 0 80px 14px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:8px 0 12px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+  .filters input[type=number] { width:70px; padding:3px 5px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; }
+  .chip { border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:999px; padding:3px 10px; font-size:.8rem; }
+  .chip.on { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+  table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; color:var(--mut); font-weight:500; } tr.click { cursor:pointer; } tr.click:hover td { background:var(--card); }
+  .res { display:inline-block; width:20px; text-align:center; border-radius:4px; color:#fff; font-weight:600; font-size:.75rem; }
+  .res.W { background:var(--good); } .res.D { background:var(--draw); } .res.L { background:var(--bad); }
+  .big { font-size:2.4rem; font-weight:700; line-height:1; } .card { background:var(--card); border-radius:10px; padding:14px; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:3px 14px; } .kv dt { color:var(--mut); } .kv dd { margin:0; }
+  .tag { font-size:.7rem; border:1px solid var(--line); border-radius:4px; padding:0 5px; color:var(--mut); margin-left:4px; }
+  .modal-bg { position:fixed; inset:0; background:#0007; display:flex; align-items:center; justify-content:center; z-index:20; }
+  .modal { background:var(--bg); border-radius:12px; padding:20px; width:min(460px, 92vw); max-height:85vh; overflow:auto; }
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:min(380px, 92vw); background:var(--bg); border-left:1px solid var(--line); box-shadow:-8px 0 24px #0003; padding:18px; overflow:auto; z-index:20; }
+  #switcher { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:#111; color:#fff; border-radius:999px; padding:6px 8px; display:flex; gap:8px; align-items:center; box-shadow:0 4px 18px #0006; z-index:50; font-size:.85rem; }
+  #switcher button { background:#333; color:#fff; border:0; border-radius:50%; width:28px; height:28px; }
+  .stubnote { position:fixed; top:6px; right:8px; font-size:.7rem; background:#ffe08a; color:#000; padding:2px 6px; border-radius:4px; z-index:50; }
+  /* narrow screens: one column; picker collapses into a dropdown */
+  .mobile-pick { display:none; }
+  @media (max-width: 900px) {
+    .grid { display:block; height:auto; padding:0 12px; }
+    .picker { display:none; } .mobile-pick { display:block; padding:10px 0; } .mobile-pick select { width:100%; padding:8px; font-size:1rem; }
+    .right { border-left:0; padding:0 0 14px; } .centre { padding-bottom:14px; }
+  }
+</style>
+</head>
+<body>
+<div class="stubnote">PROTOTYPE · stub data</div>
+<div id="app"></div>
+<div id="switcher"><button id="prev">&larr;</button><span id="vlabel"></span><button id="next">&rarr;</button></div>
+<script>
+// ---------- stub data in the export shape ----------
+const LEAGUES = {
+  "Premier League": ["Arsenal","Aston Villa","Bournemouth","Brentford","Brighton & Hove Albion","Burnley","Chelsea","Crystal Palace","Everton","Fulham","Leeds United","Liverpool","Manchester City","Manchester United","Newcastle United","Nottingham Forest","Sunderland","Tottenham Hotspur","West Ham United","Wolverhampton Wanderers"],
+  "Championship": ["Birmingham City","Blackburn Rovers","Bristol City","Charlton Athletic","Coventry City","Derby County","Hull City","Ipswich Town","Leicester City","Middlesbrough","Millwall","Norwich City","Oxford United","Portsmouth","Preston North End","Queens Park Rangers","Sheffield United","Sheffield Wednesday","Southampton","Stoke City","Swansea City","Watford","West Bromwich Albion","Wrexham"],
+  "League One": ["AFC Wimbledon","Barnsley","Blackpool","Bolton Wanderers","Bradford City","Burton Albion","Cardiff City","Doncaster Rovers","Exeter City","Huddersfield Town","Leyton Orient","Lincoln City","Luton Town","Mansfield Town","Northampton Town","Peterborough United","Plymouth Argyle","Port Vale","Reading","Rotherham United","Stevenage","Stockport County","Wigan Athletic","Wycombe Wanderers"],
+  "League Two": ["Accrington Stanley","Barnet","Barrow","Bristol Rovers","Bromley","Cambridge United","Cheltenham Town","Chesterfield","Colchester United","Crawley Town","Crewe Alexandra","Fleetwood Town","Gillingham","Grimsby Town","Harrogate Town","Milton Keynes Dons","Newport County","Notts County","Oldham Athletic","Salford City","Shrewsbury Town","Swindon Town","Tranmere Rovers","Walsall"],
+};
+// [name, defunct, non_league]
+const EXTRA = [["Leeds City",1,0],["Wigan Borough",1,0],["Accrington F.C. (1888-92)",1,0],["Accrington Stanley (1921-61)",1,0],["Bury",0,1],["Macclesfield Town",1,0],["Southend United",0,1],["Scunthorpe United",0,1],["Hartlepool United",0,1],["Yeovil Town",0,1],["Darlington",0,1],["Aldershot (to 1992)",1,0],["Torquay United",0,1],["Halifax Town",1,0],["Rushall Olympic",0,1],["Tamworth",0,1]];
+const COMPS = { league:"League", fa_cup:"FA Cup", league_cup:"League Cup", efl_trophy:"EFL Trophy", playoffs:"Play-offs" };
+const K = 6;           // stub value of the global shrinkage constant
+const DATA_AS_OF = "2026-12-08";
+const slug = s => s.toLowerCase().replace(/&/g,"and").replace(/\(|\)/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+const CLUBS = Object.entries(LEAGUES).flatMap(([lg, ns]) => ns.map(n => ({ club_id: slug(n), name: n, league: lg })));
+const ALL = [...CLUBS.map(c => ({ id: c.club_id, name: c.name, defunct: false, non_league: false })),
+             ...EXTRA.map(([n, d, nl]) => ({ id: slug(n), name: n, defunct: !!d, non_league: !!nl }))];
+const NAME = Object.fromEntries(ALL.map(o => [o.id, o.name]));
+
+function hash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const pad = n => String(n).padStart(2, "0");
+
+const FILES = {};      // stands in for fetch("data/clubs/<id>.json")
+function clubFile(id) {
+  if (FILES[id]) return FILES[id];
+  const r = rng(hash(id)), meetings = [], opponents = {};
+  const pool = ALL.filter(o => o.id !== id).sort(() => r() - 0.5).slice(0, 30 + Math.floor(r() * 40));
+  for (const o of pool) {
+    const n = o.non_league ? 1 + Math.floor(r() * 3) : (r() < 0.15 ? 1 : 2 + Math.floor(r() ** 2 * 40));
+    const effect = (r() - 0.5) * 0.5 + (r() < 0.07 ? 0.7 : 0);      // hidden "true" matchup effect, so some bogeys exist
+    const start = 1888 + Math.floor(r() * 125);
+    opponents[o.id] = { name: o.name, non_league: o.non_league, defunct: o.defunct };
+    for (let i = 0; i < n; i++) {
+      const season = start + Math.floor(r() * (2026 - start + 1));
+      const mo = [8,9,10,11,12,1,2,3,4,5][Math.floor(r() * 10)];
+      const date = `${mo < 6 ? season + 1 : season}-${pad(mo)}-${pad(1 + Math.floor(r() * 28))}`;
+      const comp = o.non_league ? (r() < .7 ? "fa_cup" : "efl_trophy") : r() < 0.85 ? "league" : ["fa_cup","league_cup","efl_trophy","playoffs"][Math.floor(r() * 4)];
+      const venue = comp !== "league" && r() < 0.1 ? "N" : r() < 0.5 ? "H" : "A";
+      const elo = Math.round(1300 + r() * 500), opp_elo = o.non_league ? 1250 : Math.round(elo + (r() - 0.5) * 320);
+      const W = 1 / (1 + 10 ** (-(elo - opp_elo + (venue === "H" ? 65 : venue === "A" ? -65 : 0)) / 400));
+      const pd = 0.3 * 4 * W * (1 - W), pw = W - pd / 2, xp = 3 * pw + pd;
+      const u = r(), pw2 = Math.min(.95, Math.max(.02, pw - effect * 0.25));
+      const res = u < pw2 ? "W" : u < pw2 + pd ? "D" : "L";
+      let gf, ga;
+      if (res === "W") { gf = 1 + Math.floor(r() * 3); ga = Math.floor(r() * gf); }
+      else if (res === "L") { ga = 1 + Math.floor(r() * 3); gf = Math.floor(r() * ga); }
+      else gf = ga = Math.floor(r() * 3);
+      const cupDraw = comp !== "league" && res === "D" && r() < 0.6;
+      const pts = res === "W" ? 3 : res === "D" ? 1 : 0;
+      const m = { date, season, comp, opp: o.id, venue, gf, ga, aet: cupDraw, pens: cupDraw ? (r() < .5 ? "W 4-3" : "L 2-4") : null,
+        elo, opp_elo, xp: +xp.toFixed(2), shortfall: +(xp - pts).toFixed(2), elo_delta: Math.round(20 * ((pts === 3 ? 1 : pts === 1 ? .5 : 0) - W)) };
+      if (comp === "league") m.tier = 1 + Math.floor(r() * 4); else m.round = ["R1","R2","R3","QF","SF","F"][Math.floor(r() * 6)];
+      if (comp === "league" && season >= 2000) Object.assign(m, { yc: [Math.floor(r()*4), Math.floor(r()*4)], rc: [r()<.1?1:0, r()<.1?1:0], shots: [5+Math.floor(r()*12), 5+Math.floor(r()*12)], sot: [1+Math.floor(r()*6), 1+Math.floor(r()*6)] });
+      if (comp !== "league") m.attendance = 3000 + Math.floor(r() * 60000);
+      meetings.push(m);
+    }
+  }
+  meetings.sort((a, b) => b.date.localeCompare(a.date));
+  return FILES[id] = { club_id: id, opponents, meetings };
+}
+
+// ---------- the bogey score: Σ shortfall / (n + k), min 2 Meetings ----------
+const res = m => m.gf > m.ga ? "W" : m.gf < m.ga ? "L" : "D";
+function inFilter(m) { return m.season >= S.from && m.season <= S.to && S.comps.has(m.comp); }
+function ranking(file) {
+  const by = {};
+  for (const m of file.meetings) if (inFilter(m)) {
+    const v = by[m.opp] ??= { id: m.opp, n: 0, s: 0, W: 0, D: 0, L: 0, last: "" };
+    v.n++; v.s += m.shortfall; v[res(m)]++; if (m.date > v.last) v.last = m.date;
+  }
+  return Object.values(by).filter(v => v.n >= 2).map(v => ({ ...v, score: v.s / (v.n + K) }))
+    .sort((a, b) => b.score - a.score || b.n - a.n || b.last.localeCompare(a.last));
+}
+const INDEX = { data_as_of: DATA_AS_OF, k: K, clubs: CLUBS };   // headline bogey per club, all-time, computed on demand below
+function headline(id) { const S0 = S; S = { ...S, from: 1888, to: 2026, comps: new Set(Object.keys(COMPS)) }; const r = ranking(clubFile(id))[0]; S = S0; return r; }
+
+// ---------- state + routing (#club/opponent) ----------
+let S = { club: "leeds-united", opp: null, from: 1888, to: 2026, comps: new Set(Object.keys(COMPS)), showAll: false, open: null };
+function readHash() { const [c, o] = location.hash.slice(1).split("/"); if (c && NAME[c]) S.club = c; S.opp = o && NAME[o] ? o : null; }
+function go(club, opp) { location.hash = opp ? `${club}/${opp}` : club; }
+window.addEventListener("hashchange", () => { readHash(); S.open = null; render(); });
+const VARIANTS = { A: "Ledger (tables)", B: "Charts", C: "Scoreboard + drawer" };
+let V = new URLSearchParams(location.search).get("variant") || "A"; if (!VARIANTS[V]) V = "A";
+function setVariant(v) { V = v; const u = new URL(location); u.searchParams.set("variant", v); history.replaceState(null, "", u); render(); }
+const keys = Object.keys(VARIANTS);
+document.getElementById("prev").onclick = () => setVariant(keys[(keys.indexOf(V) + keys.length - 1) % keys.length]);
+document.getElementById("next").onclick = () => setVariant(keys[(keys.indexOf(V) + 1) % keys.length]);
+document.addEventListener("keydown", e => { if (e.target.closest("input,select,textarea,[contenteditable]")) return;
+  if (e.key === "ArrowLeft") document.getElementById("prev").click(); if (e.key === "ArrowRight") document.getElementById("next").click(); if (e.key === "Escape" && S.open) { S.open = null; render(); } });
+
+// ---------- shared bits ----------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]);
+const f2 = x => (x >= 0 ? "+" : "") + x.toFixed(2);
+const compLabel = m => COMPS[m.comp] + (m.round ? " " + m.round : m.tier ? ` (tier ${m.tier})` : "");
+const scoreText = m => `${m.gf}-${m.ga}${m.aet ? " aet" : ""}${m.pens ? `, pens ${m.pens}` : ""}`;
+function picker() {
+  const q = (S.q || "").toLowerCase();
+  let h = `<input id="q" placeholder="Search 92 clubs" value="${esc(S.q || "")}">`;
+  for (const lg of Object.keys(LEAGUES)) {
+    const cs = CLUBS.filter(c => c.league === lg && c.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!cs.length) continue;
+    h += `<div class="lg">${lg}</div>` + cs.map(c => `<button class="club ${c.club_id === S.club ? "on" : ""}" data-club="${c.club_id}">${esc(c.name)}${V === "A" ? `<small>bogey: ${esc(NAME[headline(c.club_id)?.id] || "none")}</small>` : ""}</button>`).join("");
+  }
+  return h;
+}
+function mobilePick() {
+  return `<div class="mobile-pick"><select id="msel">${Object.keys(LEAGUES).map(lg => `<optgroup label="${lg}">${CLUBS.filter(c => c.league === lg).sort((a,b)=>a.name.localeCompare(b.name)).map(c => `<option value="${c.club_id}" ${c.club_id === S.club ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select></div>`;
+}
+function detailHTML(m) {
+  const opp = NAME[m.opp], club = NAME[S.club];
+  const ext = m.shots ? `<dt>Shots (on target)</dt><dd>${m.shots[0]} (${m.sot[0]}) – ${m.shots[1]} (${m.sot[1]})</dd><dt>Cards</dt><dd>${m.yc[0]}Y ${m.rc[0]}R – ${m.yc[1]}Y ${m.rc[1]}R</dd>` : "";
+  return `<h2>${esc(club)} ${scoreText(m)} ${esc(opp)}</h2>
+  <p class="mut">${m.date} · ${compLabel(m)} · ${{ H: "home", A: "away", N: "neutral venue" }[m.venue]}${m.attendance ? ` · att. ${m.attendance.toLocaleString()}` : ""}</p>
+  <dl class="kv">
+    <dt>Pre-match rating</dt><dd class="num">${m.elo} vs ${m.opp_elo}${clubFile(S.club).opponents[m.opp].non_league ? " <span class='tag'>non-league fixed</span>" : ""}</dd>
+    <dt>Expected points</dt><dd class="num">${m.xp.toFixed(2)}</dd>
+    <dt>Points taken</dt><dd class="num">${m.gf > m.ga ? 3 : m.gf === m.ga ? 1 : 0}</dd>
+    <dt>Points shortfall</dt><dd class="num ${m.shortfall > 0 ? "bad" : "good"}">${f2(m.shortfall)}</dd>
+    <dt>Rating change</dt><dd class="num">${m.elo_delta >= 0 ? "+" : ""}${m.elo_delta}</dd>${ext}
+  </dl>
+  <p><a href="https://www.google.com/search?q=${encodeURIComponent(`${club} v ${opp} ${m.date}`)}" target="_blank" rel="noopener">Find a match report ↗</a> <span class="mut">(link-out option: no lineups in the data)</span></p>`;
+}
+function filtersHTML(style) {
+  const comps = Object.entries(COMPS).map(([k, l]) => style === "chips"
+    ? `<button class="chip ${S.comps.has(k) ? "on" : ""}" data-comp="${k}">${l}</button>`
+    : `<label><input type="checkbox" data-comp="${k}" ${S.comps.has(k) ? "checked" : ""}> ${l}</label>`).join(" ");
+  const era = style === "chips"
+    ? [["All time",1888],["Since 1992",1992],["Last 10 seasons",2017]].map(([l, y]) => `<button class="chip ${S.from === y && S.to === 2026 ? "on" : ""}" data-era="${y}">${l}</button>`).join(" ")
+    : `Seasons <input type="number" id="from" value="${S.from}" min="1888" max="2026"> to <input type="number" id="to" value="${S.to}" min="1888" max="2026">`;
+  return `<div class="filters">${era}<span class="mut">|</span>${comps}</div>`;
+}
+function current(file, rank) {   // which Opponent the centre shows: clicked one, else headline bogey
+  const id = S.opp && rank.some(r => r.id === S.opp) ? S.opp : rank[0]?.id; if (!id) return null;
+  const ms = file.meetings.filter(m => m.opp === id && inFilter(m));
+  return { id, ms, row: rank.find(r => r.id === id), isHeadline: id === rank[0].id };
+}
+function headTitle(cur, rank) {
+  const club = NAME[S.club], opp = NAME[cur.id];
+  if (cur.isHeadline && rank[0].score <= 0) return `<h3>No real bogey</h3><h1>${esc(club)} over-perform against everyone. Closest: ${esc(opp)}</h1>`;
+  return `<h3>${cur.isHeadline ? "Bogey team" : "Head-to-head"}</h3><h1>${esc(club)} v ${esc(opp)}</h1>`;
+}
+const record = ms => ms.reduce((a, m) => (a[res(m)]++, a), { W: 0, D: 0, L: 0 });
+
+// ---------- Variant A: Ledger. Text and tables; inline detail rows; numeric filters ----------
+function renderA(file, rank, cur) {
+  const list = S.showAll ? rank : rank.slice(0, 10);
+  const rec = cur && record(cur.ms);
+  const head = !cur ? "<p>No Opponent with 2+ Meetings in this filter.</p>" : `${headTitle(cur, rank)}
+    <div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end;margin:10px 0 6px">
+      <div><div class="big num ${cur.row.score > 0 ? "bad" : "good"}">${f2(cur.row.score)}</div><div class="mut">Bogey score<br><small>points dropped per game against ELO expectation</small></div></div>
+      <div><div class="big num">${rec.W}-${rec.D}-${rec.L}</div><div class="mut">W-D-L in ${cur.ms.length} Meetings</div></div>
+      <div><div class="big num">${cur.ms.reduce((a, m) => a + m.shortfall, 0).toFixed(1)}</div><div class="mut">total points below expectation</div></div>
+    </div>
+    <div title="each bar = one Meeting's shortfall, oldest left" style="display:flex;align-items:center;gap:1px;height:40px;margin:8px 0 16px">${[...cur.ms].reverse().map(m => `<div style="width:6px;height:${Math.abs(m.shortfall) * 12}px;background:${m.shortfall > 0 ? "var(--bad)" : "var(--good)"};align-self:${m.shortfall > 0 ? "flex-start" : "flex-end"}"></div>`).join("")}</div>`;
+  const rows = cur ? cur.ms.map((m, i) => `<tr class="click" data-open="${i}"><td class="num">${m.date}</td><td>${compLabel(m)}</td><td>${m.venue}</td><td><span class="res ${res(m)}">${res(m)}</span> ${scoreText(m)}</td><td class="num">${m.elo} / ${m.opp_elo}</td><td class="num ${m.shortfall > 0 ? "bad" : "good"}">${f2(m.shortfall)}</td></tr>
+    ${S.open === i ? `<tr><td colspan="6"><div class="card">${detailHTML(m)}</div></td></tr>` : ""}`).join("") : "";
+  return `<div class="grid"><nav class="picker">${picker()}</nav>
+  <main class="centre">${mobilePick()}${filtersHTML("inputs")}${head}
+    <h3>Meetings, most recent first</h3><table><tr><th>Date</th><th>Competition</th><th>H/A</th><th>Result</th><th>Ratings</th><th>Shortfall</th></tr>${rows}</table></main>
+  <aside class="right"><h3>Opponents by Bogey score</h3><table><tr><th>#</th><th>Opponent</th><th>Score</th><th>n</th><th>W-D-L</th></tr>
+    ${list.map((r, i) => `<tr class="click" data-opp="${r.id}" style="${cur && r.id === cur.id ? "font-weight:700" : ""}"><td>${i + 1}</td><td>${esc(NAME[r.id])}</td><td class="num ${r.score > 0 ? "bad" : "good"}">${f2(r.score)}</td><td class="num">${r.n}</td><td class="num">${r.W}-${r.D}-${r.L}</td></tr>`).join("")}</table>
+    ${rank.length > 10 ? `<p><button class="chip" id="all">${S.showAll ? "Top 10 only" : `Show all ${rank.length}`}</button></p>` : ""}</aside></div>`;
+}
+
+// ---------- Variant B: Charts. Cumulative shortfall line, diverging bars, decade timeline, modal ----------
+function cumChart(ms) {
+  const pts = [...ms].reverse(); let c = 0; const ys = pts.map(m => (c += m.shortfall));
+  const W = 560, H = 170, lo = Math.min(0, ...ys), hi = Math.max(0, ...ys), sy = y => H - 20 - (y - lo) / ((hi - lo) || 1) * (H - 40);
+  const sx = i => 30 + i / Math.max(1, pts.length - 1) * (W - 40);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px"><line x1="30" x2="${W - 10}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/>
+    <polyline fill="none" stroke="var(--bad)" stroke-width="2" points="${ys.map((y, i) => `${sx(i)},${sy(y)}`).join(" ")}"/>
+    <text x="30" y="${H - 4}" fill="var(--mut)" font-size="11">${pts[0]?.season ?? ""}</text><text x="${W - 10}" y="${H - 4}" text-anchor="end" fill="var(--mut)" font-size="11">${pts.at(-1)?.season ?? ""}</text>
+    <text x="34" y="14" fill="var(--mut)" font-size="11">cumulative points below expectation</text></svg>`;
+}
+function renderB(file, rank, cur) {
+  const max = Math.max(...rank.map(r => Math.abs(r.score)), 0.01);
+  const exp = cur ? cur.ms.reduce((a, m) => a + m.xp, 0) : 0, act = cur ? cur.ms.reduce((a, m) => a + (m.gf > m.ga ? 3 : m.gf === m.ga ? 1 : 0), 0) : 0;
+  const decades = {}; if (cur) for (const m of cur.ms) (decades[Math.floor(m.season / 10) * 10] ??= []).push(m);
+  const head = !cur ? "<p>No Opponent with 2+ Meetings in this filter.</p>" : `${headTitle(cur, rank)}
+    <p style="font-size:1.1rem">ELO expected <b>${exp.toFixed(0)}</b> points from ${cur.ms.length} Meetings. They took <b>${act}</b>.
+      Bogey score <b class="${cur.row.score > 0 ? "bad" : "good"}">${f2(cur.row.score)}</b> <span class="mut">points dropped per game against ELO expectation</span></p>${cumChart(cur.ms)}`;
+  const tl = Object.keys(decades).sort((a, b) => b - a).map(d => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0"><div class="mut num" style="width:48px">${d}s</div><div style="display:flex;flex-wrap:wrap;gap:4px">
+    ${decades[d].map(m => `<button title="${m.date} ${scoreText(m)}" data-openm="${cur.ms.indexOf(m)}" style="border:0;border-radius:50%;width:${10 + Math.abs(m.shortfall) * 7}px;height:${10 + Math.abs(m.shortfall) * 7}px;background:var(--${{ W: "good", D: "draw", L: "bad" }[res(m)]})"></button>`).join("")}</div></div>`).join("");
+  return `<div class="grid"><nav class="picker">${picker()}</nav>
+  <main class="centre">${mobilePick()}${filtersHTML("inputs")}${head}
+    <h3 style="margin-top:16px">Meetings by decade <span class="mut" style="text-transform:none">· dot size = shortfall, colour = result, click for detail</span></h3>${tl}</main>
+  <aside class="right"><h3>Every Opponent (2+ Meetings)</h3><p class="mut" style="margin-top:0">right of centre = bogey-ish, left = they beat you less than expected</p>
+    ${rank.map((r, i) => `<div class="click" data-opp="${r.id}" style="cursor:pointer;display:grid;grid-template-columns:120px 1fr;gap:6px;align-items:center;margin:2px 0;${i < 10 ? "" : "opacity:.65"};${cur && r.id === cur.id ? "font-weight:700" : ""}">
+      <div style="font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(NAME[r.id])}</div>
+      <div style="position:relative;height:12px;background:var(--card)"><div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mut)"></div>
+        <div style="position:absolute;top:1px;bottom:1px;${r.score > 0 ? "left:50%" : `right:50%`};width:${Math.abs(r.score) / max * 50}%;background:var(--${r.score > 0 ? "bad" : "good"})"></div></div></div>`).join("")}</aside></div>
+  ${S.open != null && cur ? `<div class="modal-bg" data-close="1"><div class="modal">${detailHTML(cur.ms[S.open])}<p><button class="chip" data-close="1">Close</button></p></div></div>` : ""}`;
+}
+
+// ---------- Variant C: Scoreboard + drawer. Rating lines, cards, chip filters, slide-over detail ----------
+function ratingChart(ms) {
+  const pts = [...ms].reverse(); if (pts.length < 2) return "";
+  const W = 560, H = 150, all = pts.flatMap(m => [m.elo, m.opp_elo]), lo = Math.min(...all), hi = Math.max(...all);
+  const sx = i => 10 + i / (pts.length - 1) * (W - 20), sy = y => H - 18 - (y - lo) / ((hi - lo) || 1) * (H - 36);
+  const line = (k, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${pts.map((m, i) => `${sx(i)},${sy(m[k])}`).join(" ")}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px">${line("elo", "var(--acc)")}${line("opp_elo", "var(--mut)")}
+    <text x="10" y="12" font-size="11" fill="var(--acc)">${esc(NAME[S.club])} rating</text><text x="${W - 10}" y="12" text-anchor="end" font-size="11" fill="var(--mut)">opponent rating</text></svg>`;
+}
+function wdlBar(r) { const n = r.W + r.D + r.L || 1;
+  return `<div style="display:flex;height:8px;border-radius:4px;overflow:hidden"><div style="flex:${r.W / n};background:var(--good)"></div><div style="flex:${r.D / n};background:var(--draw)"></div><div style="flex:${r.L / n};background:var(--bad)"></div></div>`; }
+function renderC(file, rank, cur) {
+  const list = S.showAll ? rank : rank.slice(0, 10), rec = cur && record(cur.ms);
+  const ini = n => n.split(/\s+/).map(w => w[0]).join("").slice(0, 3);
+  const head = !cur ? "<p>No Opponent with 2+ Meetings in this filter.</p>" : `${headTitle(cur, rank)}
+    <div class="card" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;gap:10px;margin:8px 0">
+      <div><div style="width:54px;height:54px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;margin:auto;font-weight:700">${ini(NAME[S.club])}</div>${esc(NAME[S.club])}</div>
+      <div><div class="big num">${rec.W} · ${rec.D} · ${rec.L}</div><div class="mut">won · drawn · lost</div><div style="margin-top:8px" class="num ${cur.row.score > 0 ? "bad" : "good"}"><b>${f2(cur.row.score)}</b> Bogey score</div><small class="mut">points dropped per game against ELO expectation</small></div>
+      <div><div style="width:54px;height:54px;border-radius:50%;background:var(--mut);color:#fff;display:grid;place-items:center;margin:auto;font-weight:700">${ini(NAME[cur.id])}</div>${esc(NAME[cur.id])}</div>
+    </div>${ratingChart(cur.ms)}`;
+  const cards = cur ? cur.ms.map((m, i) => `<div class="click card" data-openm="${i}" style="cursor:pointer;display:flex;gap:12px;align-items:center;padding:8px 12px;margin:6px 0">
+      <span class="res ${res(m)}">${res(m)}</span><div style="flex:1"><b>${scoreText(m)}</b> <span class="mut">${m.venue === "H" ? "home" : m.venue === "A" ? "away" : "neutral"}</span><br><small class="mut">${m.date} · ${compLabel(m)}</small></div>
+      <div class="num ${m.shortfall > 0 ? "bad" : "good"}">${f2(m.shortfall)}</div></div>`).join("") : "";
+  return `<div class="grid"><nav class="picker">${picker()}</nav>
+  <main class="centre">${mobilePick()}${filtersHTML("chips")}${head}<h3 style="margin-top:14px">Meetings</h3>${cards}</main>
+  <aside class="right"><h3>Bogey ranking</h3>${list.map((r, i) => `<div class="click card" data-opp="${r.id}" style="cursor:pointer;margin:6px 0;padding:8px 10px;${cur && r.id === cur.id ? "outline:2px solid var(--acc)" : ""}">
+      <div style="display:flex;justify-content:space-between"><span><span class="mut">${i + 1}.</span> ${esc(NAME[r.id])}</span><b class="num ${r.score > 0 ? "bad" : "good"}">${f2(r.score)}</b></div>
+      <small class="mut">${r.n} Meetings · ${r.W}-${r.D}-${r.L}</small>${wdlBar(r)}</div>`).join("")}
+    ${rank.length > 10 ? `<button class="chip" id="all">${S.showAll ? "Top 10 only" : `Show all ${rank.length}`}</button>` : ""}</aside></div>
+  ${S.open != null && cur ? `<div class="drawer"><p><button class="chip" data-close="1">Close ✕</button></p>${detailHTML(cur.ms[S.open])}</div>` : ""}`;
+}
+
+// ---------- render + events ----------
+function render() {
+  const file = clubFile(S.club), rank = ranking(file), cur = current(file, rank);
+  document.getElementById("app").innerHTML = ({ A: renderA, B: renderB, C: renderC })[V](file, rank, cur)
+    + `<footer style="position:fixed;left:18px;bottom:6px;font-size:.7rem" class="mut">Data as of ${INDEX.data_as_of} · football-data.co.uk · engsoccerdata (J. P. Curley) · Wikipedia contributors, CC BY-SA 4.0</footer>`;
+  document.getElementById("vlabel").textContent = `${V} (${VARIANTS[V]})`;
+  const q = document.getElementById("q");
+  if (q) q.oninput = e => { S.q = e.target.value; render(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  const msel = document.getElementById("msel"); if (msel) msel.onchange = e => go(e.target.value);
+  for (const id of ["from", "to"]) { const el = document.getElementById(id); if (el) el.onchange = e => { S[id] = +e.target.value || (id === "from" ? 1888 : 2026); S.open = null; render(); }; }
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-club],[data-opp],[data-open],[data-openm],[data-comp],[data-era],[data-close],#all"); if (!t) return;
+  if (t.dataset.club) return go(t.dataset.club);
+  if (t.dataset.opp) return go(S.club, t.dataset.opp);
+  if (t.dataset.open) { S.open = S.open === +t.dataset.open ? null : +t.dataset.open; return render(); }
+  if (t.dataset.openm) { S.open = +t.dataset.openm; return render(); }
+  if (t.dataset.comp) { const c = t.dataset.comp; S.comps.has(c) ? S.comps.delete(c) : S.comps.add(c); S.open = null; return render(); }
+  if (t.dataset.era) { S.from = +t.dataset.era; S.to = 2026; S.open = null; return render(); }
+  if (t.dataset.close && (e.target === t || t.tagName === "BUTTON")) { S.open = null; return render(); }
+  if (t.id === "all") { S.showAll = !S.showAll; return render(); }
+});
+readHash(); render();
+</script>
+</body>
+</html>
