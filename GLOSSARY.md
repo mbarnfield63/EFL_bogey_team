@@ -2,6 +2,9 @@
 
 **Club**: one of the 92 clubs in the Premier League and EFL in the 2026-27 season. The finder has one page entry per Club.
 
+**Sporting continuity**: the rule for when two names are the same club. A club is the one that kept the league place and the squad, so renames and relocations stay one club, and a club that folded and was rebuilt from scratch is a new one. See `docs/adr/0001-club-identity-sporting-continuity.md`.
+_Avoid_: lineage, legal entity
+
 **Opponent**: any club a Club has met, including clubs now outside the 92.
 
 **Meeting**: one competitive match between a Club and an Opponent in the league, the FA Cup, the League Cup, the EFL Trophy or the play-offs. Each replay and each leg is its own Meeting. Friendlies, the Community Shield and other minor cups are not Meetings.
