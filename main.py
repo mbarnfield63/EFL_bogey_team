@@ -1,14 +1,15 @@
 """Pipeline: results -> club ids -> ELO -> expected points -> page export in site/data/."""
 
+import sys
+
 import pandas as pd
 
 from src.bogey import matchup_variance
+from src.calibrate import fit, report
 from src.clubs import load_clubs, resolve
 from src.data import current_season, load_cups, load_matches
-from src.elo import run_elo
 from src.export import build_export, club_side, write_export
 from src.wiki import load_wiki
-from src.xp import add_xp, fit_draw_const
 
 LEAGUES = {1: "Premier League", 2: "Championship", 3: "League One", 4: "League Two"}
 
@@ -19,7 +20,7 @@ def _ids(clubs: pd.DataFrame, m: pd.DataFrame) -> pd.DataFrame:
     return m
 
 
-def main() -> None:
+def main(check: bool = False) -> None:
     clubs = load_clubs()
     league = _ids(clubs, load_matches().assign(comp="league", neutral=False))
     current = league[league.season == league.season.max()]
@@ -37,16 +38,16 @@ def main() -> None:
     m = pd.concat([league, cups, wiki], ignore_index=True).sort_values("date", kind="stable", ignore_index=True)
 
     # ELO keys on club_id so renamed source names share one rating
-    m, _ = run_elo(m.assign(home_team=m.home_id, away_team=m.away_id))
-    # draw constant per league tier and per cup competition
-    m["c_key"] = m.comp.where(m.comp != "league", "tier " + m.tier.astype("Int64").astype(str))
-    draw_c = fit_draw_const(m, by="c_key")
-    print("draw constants:", {k: round(c, 3) for k, c in draw_c.items()})
-    m = add_xp(m, draw_c, by="c_key")
+    m, starts, k = fit(m.assign(home_team=m.home_id, away_team=m.away_id))
+    print("home advantage by era:", {e: round(v) for e, v in k["home_adv"].items()},
+          f"non-league rating {k['non_league']:.0f}")
 
     rows = club_side(m)
     sigma2, tau2 = matchup_variance(rows[rows.club.isin(leagues)])
     print(f"matchup variance: sigma^2 = {sigma2:.3f} per Meeting, tau^2 = {tau2:.4f} (<= 0: no lasting matchup effect)")
+    if check:
+        report(m, starts, k, rows[rows.club.isin(leagues)])
+        return
     names = dict(zip(clubs.club_id, clubs.display_name))
     index, files = build_export(m, names, leagues, f"{pd.Timestamp.today():%Y-%m-%d}")
     write_export(index, files)
@@ -54,4 +55,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(check="--report" in sys.argv)
