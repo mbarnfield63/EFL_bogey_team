@@ -40,6 +40,7 @@ def test_real_crosswalk_splits_and_joins_the_hard_cases():
         ("fd", "Wimbledon", 2003, "mk-dons"),
         ("esd", "Birmingham City", 1892, "birmingham-city"),         # esd modern name joins the fd short name
         ("fd", "Birmingham", 1993, "birmingham-city"),
+        ("esd", "Cambrdige United", 1980, "cambridge-united"),    # engsoccerdata typo
     ]
     for source, name, season, want in cases:
         got = resolve(clubs, source, pd.Series([name]), pd.Series([season])).iloc[0]

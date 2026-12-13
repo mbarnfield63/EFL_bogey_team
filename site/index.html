@@ -132,7 +132,7 @@ function renderPicker() {
 }
 
 // ---------- centre, right, meetings ----------
-const compLabel = m => COMPS[m.comp] + (m.round ? ` ${m.round}` : m.tier ? ` (tier ${m.tier})` : "");
+const compLabel = m => COMPS[m.comp] + (m.round ? ` ${m.round}` : m.league ? ` (${m.league})` : "");
 const scoreText = m => `${m.gf}-${m.ga}${m.aet ? " aet" : ""}${m.pens ? `, pens ${m.pens}` : ""}`;
 
 function filtersHTML() {

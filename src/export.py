@@ -18,12 +18,28 @@ LICENCE = (
 )
 
 
+def league_name(season: int, tier: int, div: str) -> str:
+    """The division's name in that season: the 1992 Premier League split renumbered
+    the Football League divisions, and the 2004 rebrand renamed them again."""
+    if season < 1892:
+        return "Football League"  # one division until 1892-93
+    if season < 1992:
+        return "Division 3 " + {"3N": "North", "3S": "South"}[div] if div in ("3N", "3S") else f"Division {tier}"
+    if tier == 1:
+        return "Premier League"
+    if season < 2004:
+        return f"EFL Division {tier - 1}"
+    return {2: "Championship", 3: "League One", 4: "League Two"}[tier]
+
+
 def club_side(m: pd.DataFrame) -> pd.DataFrame:
     """Two rows per match, one from each side: club, opp, venue, gf, ga, elo, opp_elo, xp, shortfall, elo_delta."""
+    league = [league_name(s, t, d) for s, t, d in zip(m.season, m.tier, m["div"])]
+
     def side(club, opp, venue, gf, ga, elo, opp_elo, xp, sign):
         pts = np.where(m[gf] > m[ga], 3, np.where(m[gf] == m[ga], 1, 0))
         return pd.DataFrame({
-            "date": m.date, "season": m.season, "tier": m.tier, "club": m[club], "opp": m[opp], "venue": venue,
+            "date": m.date, "season": m.season, "tier": m.tier, "league": league, "club": m[club], "opp": m[opp], "venue": venue,
             "gf": m[gf], "ga": m[ga], "elo": m[elo], "opp_elo": m[opp_elo], "xp": m[xp].round(2),
             "shortfall": (m[xp] - pts).round(2), "elo_delta": sign * m.home_delta,
         })
@@ -36,7 +52,7 @@ def club_side(m: pd.DataFrame) -> pd.DataFrame:
 
 def _row(r) -> dict:
     return {
-        "date": f"{r.date:%Y-%m-%d}", "season": int(r.season), "comp": "league", "tier": int(r.tier),
+        "date": f"{r.date:%Y-%m-%d}", "season": int(r.season), "comp": "league", "tier": int(r.tier), "league": r.league,
         "opp": r.opp, "venue": r.venue, "gf": int(r.gf), "ga": int(r.ga), "aet": False, "pens": None,
         "elo": round(r.elo), "opp_elo": round(r.opp_elo), "xp": float(r.xp), "shortfall": float(r.shortfall),
         "elo_delta": round(r.elo_delta),
