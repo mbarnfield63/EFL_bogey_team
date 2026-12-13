@@ -37,7 +37,7 @@ def club_side(m: pd.DataFrame) -> pd.DataFrame:
     attendance, elo, opp_elo, opp_nl, xp, shortfall, elo_delta. A side on the fixed non-league rating
     has no rating change."""
     defaults = {"comp": "league", "round": None, "neutral": False, "aet": False, "home_pens": pd.NA,
-                "away_pens": pd.NA, "attendance": pd.NA, "home_nl": False, "away_nl": False}
+                "away_pens": pd.NA, "attendance": pd.NA, "home_nl": False, "away_nl": False, "goals": None}
     m = m.assign(**{k: v for k, v in defaults.items() if k not in m})
     # league rows carry no cup fields after the league and cup frames are joined
     m = m.assign(**{k: m[k].fillna(False).astype(bool) for k in ("neutral", "aet", "home_nl", "away_nl")})
@@ -48,6 +48,9 @@ def club_side(m: pd.DataFrame) -> pd.DataFrame:
 
     def side(club, opp, home, gf, ga, elo, opp_elo, xp, pens, opp_pens, nl, opp_nl, sign):
         pts = np.where(m[gf] > m[ga], 3, np.where(m[gf] == m[ga], 1, 0))
+        mine = home.lower()  # goal lists tag each goal "h" or "a"
+        goals = [[{**{k: v for k, v in g.items() if k != "side"}, "for": g["side"] == mine} for g in gl]
+                 if isinstance(gl, list) else None for gl in m.goals]
         shootout = m[pens].notna()
         return pd.DataFrame({
             "date": m.date, "season": m.season, "comp": m.comp, "round": m["round"], "tier": m.tier.where(is_league),
@@ -55,7 +58,7 @@ def club_side(m: pd.DataFrame) -> pd.DataFrame:
             "gf": m[gf], "ga": m[ga], "aet": m.aet,
             "pens": [f"{'W' if p > q else 'L'} {int(p)}-{int(q)}" if s else None
                      for p, q, s in zip(m[pens], m[opp_pens], shootout)],
-            "attendance": m.attendance, "elo": m[elo], "opp_elo": m[opp_elo], "opp_nl": m[opp_nl],
+            "attendance": m.attendance, "goals": goals, "elo": m[elo], "opp_elo": m[opp_elo], "opp_nl": m[opp_nl],
             "xp": m[xp].round(2), "shortfall": (m[xp] - pts).round(2),
             "elo_delta": np.where(m[nl], 0.0, sign * m.home_delta),
         })
@@ -78,7 +81,7 @@ def _row(r) -> dict:
         "attendance": None if pd.isna(r.attendance) else int(r.attendance),
         "elo": round(r.elo), "opp_elo": round(r.opp_elo), "opp_nl": bool(r.opp_nl),
         "xp": float(r.xp), "shortfall": float(r.shortfall), "elo_delta": round(r.elo_delta),
-    }
+    } | ({"goals": r.goals} if isinstance(r.goals, list) else {})
 
 
 def build_export(m: pd.DataFrame, names: dict[str, str], leagues: dict[str, str], as_of: str):
