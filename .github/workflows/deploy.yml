@@ -1,0 +1,56 @@
+name: Weekly refresh and deploy
+
+on:
+  schedule:
+    - cron: "0 6 * * 2" # Tuesdays 06:00 UTC, after the weekend and Monday games
+  workflow_dispatch:
+
+permissions:
+  contents: write # the last_updated stamp
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      # past seasons never change; the pipeline refetches only the current one.
+      # a fresh key each run saves the updated cache; restore-keys picks the latest.
+      - uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}
+          restore-keys: raw-
+
+      - run: uv sync --locked
+      - run: uv run pytest
+      - run: node tests/test_page_scores.mjs
+      - run: uv run python main.py
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      # keeps the repo active so GitHub never disables the schedule
+      - name: Commit last_updated stamp
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > last_updated
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add last_updated
+          git commit -m "Data refresh $(cat last_updated)"
+          git push

@@ -41,9 +41,11 @@ def _fetch(season: int, div: str, current: int) -> Path | None:
         with urllib.request.urlopen(URL.format(code=_season_code(season), div=div), timeout=60) as r:
             body = r.read()
     except urllib.error.URLError as e:
-        if season == current:  # season may not have started / file may be absent
-            print(f"warn: {season} {div} not fetched ({e}); using cache if any")
-            return path if path.exists() else None
+        # a 404 before the season's first file exists is the only tolerated miss;
+        # anything else fails the run so a stale page is never published
+        if season == current and getattr(e, "code", None) == 404 and not path.exists():
+            print(f"warn: {season} {div} not published yet; skipped")
+            return None
         raise RuntimeError(f"download failed for {season} {div}: {e}") from e
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
