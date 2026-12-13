@@ -29,6 +29,12 @@
   .picker .club { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); padding:4px 6px; border-radius:5px; }
   .picker .club:hover { background:var(--card); } .picker .club.on { background:var(--acc); color:#fff; }
   .picker .club small { display:block; color:var(--mut); font-size:.72rem; } .picker .club.on small { color:#fde; }
+  .picker .club.nobogey { color:var(--good); font-weight:600; box-shadow:inset 3px 0 0 var(--good); }
+  .picker .club.nobogey.on { background:var(--good); color:#fff; }
+  .badge { display:inline-block; font-size:.65rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; padding:1px 6px; border-radius:999px; background:var(--good); color:#fff; margin-left:6px; vertical-align:1px; }
+  .picker .club.nobogey.on .badge { background:#fff; color:var(--good); }
+  .nobogey-banner { border:2px solid var(--good); background:color-mix(in srgb, var(--good) 12%, var(--bg)); border-radius:10px; padding:12px 16px; margin:0 0 14px; }
+  .nobogey-banner h2 { color:var(--good); font-size:1.5rem; margin:0 0 4px; }
   .right { border-left:1px solid var(--line); padding-left:14px; }
   .filters { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:0 0 12px; border-bottom:1px solid var(--line); margin-bottom:14px; }
   .filters input[type=number] { width:70px; padding:3px 5px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; }
@@ -83,6 +89,8 @@ const COMPS = { league: "League", fa_cup: "FA Cup", league_cup: "League Cup", ef
 const LEAGUES = ["Premier League", "Championship", "League One", "League Two"];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const f2 = x => (x >= 0 ? "+" : "") + x.toFixed(2);
+const f1 = x => (x >= 0 ? "+" : "") + x.toFixed(1);
+const noBogey = c => !c.bogey || c.bogey.score <= 0;
 const tone = x => (x > 0 ? "bad" : "good");
 const $ = id => document.getElementById(id);
 
@@ -115,7 +123,9 @@ function renderPicker() {
   for (const lg of LEAGUES) {
     const cs = INDEX.clubs.filter(c => c.league === lg && c.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
     if (!cs.length) continue;
-    h += `<div class="lg">${lg}</div>` + cs.map(c => `<button class="club ${c.club_id === S.club ? "on" : ""}" data-club="${c.club_id}">${esc(c.name)}<small>bogey: ${esc(c.bogey ? c.bogey.name : "none")}</small></button>`).join("");
+    h += `<div class="lg">${lg}</div>` + cs.map(c => noBogey(c)
+      ? `<button class="club nobogey ${c.club_id === S.club ? "on" : ""}" data-club="${c.club_id}">${esc(c.name)}<span class="badge">no bogey</span><small>closest: ${esc(c.bogey ? c.bogey.name : "none")}</small></button>`
+      : `<button class="club ${c.club_id === S.club ? "on" : ""}" data-club="${c.club_id}">${esc(c.name)}<small>bogey: ${esc(c.bogey.name)}</small></button>`).join("");
   }
   $("picker").innerHTML = h;
   $("q").oninput = e => { S.q = e.target.value; renderPicker(); const n = $("q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
@@ -131,7 +141,7 @@ function filtersHTML() {
   const custom = S.era === "custom"
     ? `<span>Seasons <input type="number" id="from" value="${S.from}" min="${FIRST}" max="${CUR}" aria-label="From season"> to <input type="number" id="to" value="${S.to}" min="${FIRST}" max="${CUR}" aria-label="To season"></span>` : "";
   const comps = Object.entries(COMPS).map(([k, l]) => `<label><input type="checkbox" data-comp="${k}" ${S.comps.has(k) ? "checked" : ""}> ${l}</label>`).join(" ");
-  return `<div class="mobile-pick"><select id="msel" aria-label="Club">${LEAGUES.map(lg => `<optgroup label="${lg}">${INDEX.clubs.filter(c => c.league === lg).sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${c.club_id}" ${c.club_id === S.club ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+  return `<div class="mobile-pick"><select id="msel" aria-label="Club">${LEAGUES.map(lg => `<optgroup label="${lg}">${INDEX.clubs.filter(c => c.league === lg).sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${c.club_id}" ${c.club_id === S.club ? "selected" : ""}>${esc(c.name)}${noBogey(c) ? " ✓ no bogey" : ""}</option>`).join("")}</optgroup>`).join("")}</select></div>
     <div class="filters">${era}${custom}<span class="mut">|</span>${comps}</div>`;
 }
 
@@ -139,7 +149,7 @@ async function render() {
   renderPicker();
   const file = await load(S.club), club = CLUB[S.club].name;
   const opp = id => file.opponents[id]?.name ?? id;
-  const rank = ranking(file.meetings, INDEX.k, keep);
+  const rank = ranking(file.meetings, keep);
   const curId = S.opp && rank.some(r => r.id === S.opp) ? S.opp : rank[0]?.id;
   const row = rank.find(r => r.id === curId);
   const ms = curId ? file.meetings.filter(m => m.opp === curId && keep(m)) : [];
@@ -150,13 +160,14 @@ async function render() {
   else {
     const isHead = curId === rank[0].id;
     const title = isHead && rank[0].score <= 0
-      ? `<h3>No real bogey</h3><h1>${esc(club)} do better than ELO expects against everyone. Closest: ${esc(opp(curId))}</h1>`
+      ? `<div class="nobogey-banner" role="status"><h2>✓ No bogey team</h2>${esc(club)} took at least as many points as ELO expected against every Opponent met twice or more${S.era === "all" && S.comps.size === 5 ? "" : " in this filter"}.</div>
+         <h3>Closest to a bogey</h3><h1>${esc(club)} v ${esc(opp(curId))}</h1>`
       : `<h3>${isHead ? "Bogey team" : "Head-to-head"}</h3><h1>${esc(club)} v ${esc(opp(curId))}</h1>`;
     const strip = [...ms].reverse().map(m => `<div title="${m.date} ${scoreText(m)}" style="height:${Math.min(44, Math.abs(m.shortfall) * 14)}px;background:var(--${tone(m.shortfall)});align-self:${m.shortfall > 0 ? "flex-start" : "flex-end"}"></div>`).join("");
     head = `${title}<div class="figs">
-      <div><div class="big num ${tone(row.score)}">${f2(row.score)}</div><div class="mut">Bogey score<br><small>points dropped per game against ELO expectation</small></div></div>
+      <div><div class="big num ${tone(row.score)}">${f1(row.score)}</div><div class="mut">Bogey score<br><small>points dropped against ELO expectation</small></div></div>
       <div><div class="big num">${row.W}-${row.D}-${row.L}</div><div class="mut">W-D-L in ${row.n} Meetings</div></div>
-      <div><div class="big num">${row.total.toFixed(1)}</div><div class="mut">total points below expectation</div></div></div>
+      <div><div class="big num ${tone(row.score)}" style="font-size:1.6rem">${f2(row.score / row.n)}</div><div class="mut">per Meeting</div></div></div>
       <div class="strip" title="one bar per Meeting's shortfall, oldest on the left">${strip}</div>`;
   }
   $("centre").innerHTML = filtersHTML() + head;
@@ -167,7 +178,7 @@ async function render() {
 
   const list = S.showAll ? rank : rank.slice(0, 10);
   $("right").innerHTML = `<h3>Opponents by Bogey score</h3><table><tr><th>#</th><th>Opponent</th><th>Score</th><th>n</th><th>W-D-L</th></tr>
-    ${list.map((r, i) => `<tr class="click ${r.id === curId ? "sel" : ""}" data-opp="${r.id}" tabindex="0"><td>${i + 1}</td><td>${esc(opp(r.id))}</td><td class="num ${tone(r.score)}">${f2(r.score)}</td><td class="num">${r.n}</td><td class="num">${r.W}-${r.D}-${r.L}</td></tr>`).join("")}</table>
+    ${list.map((r, i) => `<tr class="click ${r.id === curId ? "sel" : ""}" data-opp="${r.id}" tabindex="0"><td>${i + 1}</td><td>${esc(opp(r.id))}</td><td class="num ${tone(r.score)}">${f1(r.score)}</td><td class="num">${r.n}</td><td class="num">${r.W}-${r.D}-${r.L}</td></tr>`).join("")}</table>
     ${rank.length > 10 ? `<p><button class="chip" id="all">${S.showAll ? "Top 10 only" : `Show all ${rank.length}`}</button></p>` : ""}`;
 
   renderDrawer(file, club, opp);
