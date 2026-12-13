@@ -3,3 +3,31 @@
 Finds each of the 92 Premier League and EFL clubs' "bogey team": the opponent it most under-performs against, judged against ELO expectation at the time of each meeting, not just by wins and losses.
 
 Planning is tracked in this repo's issues under the `wayfinder:map` label. Sister project to [EFL_pyramid_elo](https://github.com/mbarnfield63/EFL_pyramid_elo).
+
+## Run
+
+```sh
+uv sync
+uv run python main.py                     # downloads results, writes site/data/
+python -m http.server -d site 8000        # then open http://localhost:8000
+uv run pytest && node tests/test_page_scores.mjs
+```
+
+Raw source files cache in `data/raw/` and the page data lands in `site/data/`. Neither is committed.
+
+## Method
+
+- **ELO**: one rating per club. Each club starts at its tier's seed (Premier League 1740, Championship 1580, League One 1450, League Two 1380). K = 20, home advantage +65, and a goal-margin multiplier. At each season boundary, ratings regress 15% toward the seed of the club's tier.
+- **Expected points**: from the pre-match ratings. The draw probability is `c * 4W(1-W)`, with `c` fitted per tier, and expected points = 3 P(win) + P(draw).
+- **Points shortfall**: the expected points in one meeting minus the points actually taken (3/1/0). A defeat by a weaker opponent costs more than a defeat by a stronger one.
+- **Bogey score**: the sum of a club's shortfalls against one opponent divided by (meetings + k). This pulls small samples toward zero. Only opponents met at least twice count. The page recomputes the score under its date and competition filters.
+
+The decisions behind these rules are recorded in `docs/adr/` and in the closed planning issues.
+
+## Data and credits
+
+- League results from 1993-94: [football-data.co.uk](https://www.football-data.co.uk).
+- Earlier league results and cup results to 2018-19: [engsoccerdata](https://github.com/jalapic/engsoccerdata), James P. Curley (2016), DOI [10.5281/zenodo.13158](https://doi.org/10.5281/zenodo.13158). Used non-commercially.
+- Recent cup and play-off results: Wikipedia contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+The exported page data is licensed CC BY-SA 4.0. The code is MIT.

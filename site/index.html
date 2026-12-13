@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EFL bogey team finder</title>
+<style>
+  :root { --bg:#fff; --fg:#1c1c1e; --mut:#6b6b70; --line:#e4e4e8; --card:#f7f7f9; --acc:#b509ac; --bad:#c0392b; --good:#1e8449; --draw:#8a8a8f; color-scheme:light; }
+  :root[data-theme=dark] { --bg:#1c1c1e; --fg:#eee; --mut:#9a9aa0; --line:#333338; --card:#252528; --acc:#e05fd6; --bad:#ff6b5b; --good:#4cd07d; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  h1,h2,h3 { margin:0 0 .4em; font-weight:600; } h1 { font-size:1.4rem; } h2 { font-size:1.05rem; }
+  h3 { font-size:.8rem; color:var(--mut); text-transform:uppercase; letter-spacing:.04em; }
+  button { font:inherit; cursor:pointer; } a { color:var(--acc); }
+  .mut { color:var(--mut); } .bad { color:var(--bad); } .good { color:var(--good); } .num { font-variant-numeric:tabular-nums; }
+  .top { display:flex; align-items:center; gap:4px; padding:0 18px; border-bottom:1px solid var(--line); height:46px; }
+  .top a.tab { padding:12px 12px; text-decoration:none; color:var(--mut); border-bottom:2px solid transparent; }
+  .top a.tab.on { color:var(--fg); border-color:var(--acc); }
+  .top .spacer { flex:1; } .top .asof { font-size:.8rem; }
+  .top #theme { border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:6px; padding:3px 9px; margin-left:10px; }
+  .grid { display:grid; grid-template-columns:230px minmax(0,1fr) 340px; grid-template-rows:auto minmax(0,1fr);
+          grid-template-areas:"picker centre right" "picker meetings right"; gap:0 18px; height:calc(100vh - 46px); padding:0 18px; }
+  .grid > * { overflow:auto; padding:14px 0 40px; min-width:0; }
+  .picker { grid-area:picker; } .centre { grid-area:centre; overflow:visible; padding-bottom:0; } .right { grid-area:right; } .meetings { grid-area:meetings; padding-top:0; }
+  td.num, th, .nw { white-space:nowrap; }
+  .picker { border-right:1px solid var(--line); padding-right:12px; }
+  .picker input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); margin-bottom:8px; }
+  .picker .lg { font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin:12px 0 4px; }
+  .picker .club { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); padding:4px 6px; border-radius:5px; }
+  .picker .club:hover { background:var(--card); } .picker .club.on { background:var(--acc); color:#fff; }
+  .picker .club small { display:block; color:var(--mut); font-size:.72rem; } .picker .club.on small { color:#fde; }
+  .right { border-left:1px solid var(--line); padding-left:14px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:0 0 12px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+  .filters input[type=number] { width:70px; padding:3px 5px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; }
+  .chip { border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:999px; padding:3px 10px; font-size:.8rem; }
+  .chip.on { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+  table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; color:var(--mut); font-weight:500; } tr.click { cursor:pointer; } tr.click:hover td { background:var(--card); }
+  tr.sel td { font-weight:700; }
+  .res { display:inline-block; width:20px; text-align:center; border-radius:4px; color:#fff; font-weight:600; font-size:.75rem; }
+  .res.W { background:var(--good); } .res.D { background:var(--draw); } .res.L { background:var(--bad); }
+  .figs { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-end; margin:10px 0 6px; }
+  .big { font-size:2.4rem; font-weight:700; line-height:1; }
+  .strip { display:flex; align-items:center; gap:1px; height:44px; margin:8px 0 16px; overflow:hidden; }
+  .strip div { flex:0 0 5px; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:3px 14px; } .kv dt { color:var(--mut); } .kv dd { margin:0; }
+  .tag { font-size:.7rem; border:1px solid var(--line); border-radius:4px; padding:0 5px; color:var(--mut); margin-left:4px; }
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:min(400px, 100vw); background:var(--bg); border-left:1px solid var(--line); box-shadow:-8px 0 24px #0003; padding:18px; overflow:auto; z-index:20; transform:translateX(105%); transition:transform .18s ease-out; }
+  .drawer.open { transform:none; }
+  .goals { list-style:none; padding:0; margin:4px 0 0; } .goals li { padding:1px 0; }
+  .mobile-pick { display:none; }
+  @media (max-width: 900px) {
+    .top { height:auto; flex-wrap:wrap; padding:0 12px; } .top a.tab { padding:10px 8px; } .top .asof { font-size:.72rem; }
+    .grid { display:flex; flex-direction:column; height:auto; padding:0 12px; }
+    .grid > * { padding:10px 0; } .right, .meetings { overflow-x:auto; }
+    table { font-size:.82rem; } th, td { padding:4px 4px; }
+    .figs { gap:14px 22px; } .big { font-size:1.8rem; }
+    .picker { display:none; } .mobile-pick { display:block; } .mobile-pick select { width:100%; padding:8px; font-size:1rem; }
+    .right { border-left:0; padding-left:0; order:2; } .meetings { order:3; }
+    .drawer { width:100vw; }
+  }
+</style>
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+</head>
+<body>
+<header class="top">
+  <a class="tab on" href="./">Bogey finder</a>
+  <a class="tab" href="https://github.com/mbarnfield63/EFL_bogey_team#readme">About the data</a>
+  <span class="spacer"></span><span class="asof mut" id="asof"></span>
+  <button id="theme" aria-label="Toggle light and dark theme">◐</button>
+</header>
+<div class="grid">
+  <nav class="picker" id="picker" aria-label="Clubs"></nav>
+  <main class="centre" id="centre"></main>
+  <aside class="right" id="right"></aside>
+  <section class="meetings" id="meetings"></section>
+</div>
+<aside class="drawer" id="drawer" aria-label="Meeting detail"></aside>
+<script type="module">
+import { ranking, result } from "./bogey.js";
+
+const COMPS = { league: "League", fa_cup: "FA Cup", league_cup: "League Cup", efl_trophy: "EFL Trophy", playoffs: "Play-offs" };
+const LEAGUES = ["Premier League", "Championship", "League One", "League Two"];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const f2 = x => (x >= 0 ? "+" : "") + x.toFixed(2);
+const tone = x => (x > 0 ? "bad" : "good");
+const $ = id => document.getElementById(id);
+
+const INDEX = await (await fetch("data/index.json")).json();
+const CLUB = Object.fromEntries(INDEX.clubs.map(c => [c.club_id, c]));
+const asOf = new Date(INDEX.data_as_of);
+const CUR = asOf.getMonth() >= 6 ? asOf.getFullYear() : asOf.getFullYear() - 1;   // season start year
+const FIRST = 1888;
+const ERAS = { all: [FIRST, CUR], since1992: [1992, CUR], last10: [CUR - 9, CUR] };
+$("asof").textContent = `Data as of ${INDEX.data_as_of}`;
+
+const files = {};
+const load = id => (files[id] ??= fetch(`data/clubs/${id}.json`).then(r => r.json()));
+
+const S = { club: null, opp: null, era: "all", from: FIRST, to: CUR, comps: new Set(Object.keys(COMPS)), showAll: false, q: "", open: null };
+const keep = m => m.season >= S.from && m.season <= S.to && S.comps.has(m.comp);
+
+function readHash() {
+  const [c, o] = decodeURIComponent(location.hash.slice(1)).split("/");
+  S.club = CLUB[c] ? c : S.club ?? INDEX.clubs[0].club_id;
+  S.opp = o || null;
+}
+const go = (club, opp) => { location.hash = opp ? `${club}/${opp}` : club; };
+
+// ---------- left column ----------
+function renderPicker() {
+  const q = S.q.toLowerCase();
+  const name = (f, id) => f?.opponents[id]?.name ?? id;
+  let h = `<input id="q" type="search" placeholder="Search 92 clubs" aria-label="Search clubs" value="${esc(S.q)}">`;
+  for (const lg of LEAGUES) {
+    const cs = INDEX.clubs.filter(c => c.league === lg && c.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!cs.length) continue;
+    h += `<div class="lg">${lg}</div>` + cs.map(c => `<button class="club ${c.club_id === S.club ? "on" : ""}" data-club="${c.club_id}">${esc(c.name)}<small>bogey: ${esc(c.bogey ? c.bogey.name : "none")}</small></button>`).join("");
+  }
+  $("picker").innerHTML = h;
+  $("q").oninput = e => { S.q = e.target.value; renderPicker(); const n = $("q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+}
+
+// ---------- centre, right, meetings ----------
+const compLabel = m => COMPS[m.comp] + (m.round ? ` ${m.round}` : m.tier ? ` (tier ${m.tier})` : "");
+const scoreText = m => `${m.gf}-${m.ga}${m.aet ? " aet" : ""}${m.pens ? `, pens ${m.pens}` : ""}`;
+
+function filtersHTML() {
+  const era = Object.entries({ all: "All time", since1992: "Since 1992", last10: "Last 10 seasons", custom: "Custom" })
+    .map(([k, l]) => `<button class="chip ${S.era === k ? "on" : ""}" data-era="${k}">${l}</button>`).join(" ");
+  const custom = S.era === "custom"
+    ? `<span>Seasons <input type="number" id="from" value="${S.from}" min="${FIRST}" max="${CUR}" aria-label="From season"> to <input type="number" id="to" value="${S.to}" min="${FIRST}" max="${CUR}" aria-label="To season"></span>` : "";
+  const comps = Object.entries(COMPS).map(([k, l]) => `<label><input type="checkbox" data-comp="${k}" ${S.comps.has(k) ? "checked" : ""}> ${l}</label>`).join(" ");
+  return `<div class="mobile-pick"><select id="msel" aria-label="Club">${LEAGUES.map(lg => `<optgroup label="${lg}">${INDEX.clubs.filter(c => c.league === lg).sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${c.club_id}" ${c.club_id === S.club ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+    <div class="filters">${era}${custom}<span class="mut">|</span>${comps}</div>`;
+}
+
+async function render() {
+  renderPicker();
+  const file = await load(S.club), club = CLUB[S.club].name;
+  const opp = id => file.opponents[id]?.name ?? id;
+  const rank = ranking(file.meetings, INDEX.k, keep);
+  const curId = S.opp && rank.some(r => r.id === S.opp) ? S.opp : rank[0]?.id;
+  const row = rank.find(r => r.id === curId);
+  const ms = curId ? file.meetings.filter(m => m.opp === curId && keep(m)) : [];
+  S.ms = ms;
+
+  let head;
+  if (!row) head = `<p>No Opponent with 2 or more Meetings in this filter.</p>`;
+  else {
+    const isHead = curId === rank[0].id;
+    const title = isHead && rank[0].score <= 0
+      ? `<h3>No real bogey</h3><h1>${esc(club)} do better than ELO expects against everyone. Closest: ${esc(opp(curId))}</h1>`
+      : `<h3>${isHead ? "Bogey team" : "Head-to-head"}</h3><h1>${esc(club)} v ${esc(opp(curId))}</h1>`;
+    const strip = [...ms].reverse().map(m => `<div title="${m.date} ${scoreText(m)}" style="height:${Math.min(44, Math.abs(m.shortfall) * 14)}px;background:var(--${tone(m.shortfall)});align-self:${m.shortfall > 0 ? "flex-start" : "flex-end"}"></div>`).join("");
+    head = `${title}<div class="figs">
+      <div><div class="big num ${tone(row.score)}">${f2(row.score)}</div><div class="mut">Bogey score<br><small>points dropped per game against ELO expectation</small></div></div>
+      <div><div class="big num">${row.W}-${row.D}-${row.L}</div><div class="mut">W-D-L in ${row.n} Meetings</div></div>
+      <div><div class="big num">${row.total.toFixed(1)}</div><div class="mut">total points below expectation</div></div></div>
+      <div class="strip" title="one bar per Meeting's shortfall, oldest on the left">${strip}</div>`;
+  }
+  $("centre").innerHTML = filtersHTML() + head;
+
+  $("meetings").innerHTML = !ms.length ? "" : `<h3>Meetings, most recent first</h3><table>
+    <tr><th>Date</th><th>Competition</th><th>H/A</th><th>Result</th><th>Shortfall</th></tr>
+    ${ms.map((m, i) => `<tr class="click" data-open="${i}" tabindex="0"><td class="num">${m.date}</td><td class="nw">${compLabel(m)}</td><td>${m.venue}</td><td class="nw"><span class="res ${result(m)}">${result(m)}</span> ${scoreText(m)}</td><td class="num ${tone(m.shortfall)}">${f2(m.shortfall)}</td></tr>`).join("")}</table>`;
+
+  const list = S.showAll ? rank : rank.slice(0, 10);
+  $("right").innerHTML = `<h3>Opponents by Bogey score</h3><table><tr><th>#</th><th>Opponent</th><th>Score</th><th>n</th><th>W-D-L</th></tr>
+    ${list.map((r, i) => `<tr class="click ${r.id === curId ? "sel" : ""}" data-opp="${r.id}" tabindex="0"><td>${i + 1}</td><td>${esc(opp(r.id))}</td><td class="num ${tone(r.score)}">${f2(r.score)}</td><td class="num">${r.n}</td><td class="num">${r.W}-${r.D}-${r.L}</td></tr>`).join("")}</table>
+    ${rank.length > 10 ? `<p><button class="chip" id="all">${S.showAll ? "Top 10 only" : `Show all ${rank.length}`}</button></p>` : ""}`;
+
+  renderDrawer(file, club, opp);
+  wire();
+}
+
+function renderDrawer(file, club, opp) {
+  const d = $("drawer"), m = S.open != null ? S.ms[S.open] : null;
+  d.classList.toggle("open", !!m);
+  if (!m) return;
+  const pts = m.gf > m.ga ? 3 : m.gf === m.ga ? 1 : 0;
+  const nl = file.opponents[m.opp]?.non_league ? ` <span class="tag">non-league fixed</span>` : "";
+  const goals = m.goals?.length ? `<dt>Goals</dt><dd><ul class="goals">${m.goals.map(g => `<li>${g.min}′ ${esc(g.name)} <span class="mut">(${esc(g.for ? club : opp(m.opp))})</span></li>`).join("")}</ul></dd>` : "";
+  d.innerHTML = `<p><button class="chip" data-close="1" aria-label="Close">Close ✕</button></p>
+    <h2>${esc(club)} ${scoreText(m)} ${esc(opp(m.opp))}</h2>
+    <p class="mut">${m.date} · ${compLabel(m)} · ${{ H: "home", A: "away", N: "neutral venue" }[m.venue]}${m.attendance ? ` · att. ${m.attendance.toLocaleString()}` : ""}</p>
+    <dl class="kv">
+      <dt>Pre-match rating</dt><dd class="num">${m.elo} v ${m.opp_elo}${nl}</dd>
+      <dt>Expected points</dt><dd class="num">${m.xp.toFixed(2)}</dd>
+      <dt>Points taken</dt><dd class="num">${pts}</dd>
+      <dt>Points shortfall</dt><dd class="num ${tone(m.shortfall)}">${f2(m.shortfall)}</dd>
+      <dt>Rating change</dt><dd class="num">${m.elo_delta >= 0 ? "+" : ""}${m.elo_delta}</dd>${goals}
+    </dl>
+    <p><a href="https://www.google.com/search?q=${encodeURIComponent(`${club} v ${opp(m.opp)} ${m.date}`)}" target="_blank" rel="noopener">Find a match report ↗</a></p>`;
+}
+
+function wire() {
+  const msel = $("msel"); if (msel) msel.onchange = e => go(e.target.value);
+  for (const id of ["from", "to"]) {
+    const el = $(id);
+    if (el) el.onchange = e => { S[id] = Math.min(CUR, Math.max(FIRST, +e.target.value || (id === "from" ? FIRST : CUR))); S.open = null; render(); };
+  }
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-club],[data-opp],[data-open],[data-comp],[data-era],[data-close],#all,#theme");
+  if (!t) return;
+  if (t.id === "theme") {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next; localStorage.setItem("theme", next); return;
+  }
+  if (t.dataset.club) return go(t.dataset.club);
+  if (t.dataset.opp) return go(S.club, t.dataset.opp);
+  if (t.dataset.open) { S.open = +t.dataset.open; return render(); }
+  if (t.dataset.comp) { const c = t.dataset.comp; S.comps.has(c) ? S.comps.delete(c) : S.comps.add(c); S.open = null; return render(); }
+  if (t.dataset.era) { S.era = t.dataset.era; if (ERAS[S.era]) [S.from, S.to] = ERAS[S.era]; S.open = null; return render(); }
+  if (t.dataset.close) { S.open = null; return render(); }
+  if (t.id === "all") { S.showAll = !S.showAll; return render(); }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && S.open != null) { S.open = null; render(); }
+  if (e.key === "Enter" && e.target.matches("tr.click")) e.target.click();
+});
+window.addEventListener("hashchange", () => { readHash(); S.open = null; S.showAll = false; render(); });
+readHash(); render();
+</script>
+</body>
+</html>
