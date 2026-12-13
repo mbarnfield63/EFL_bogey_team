@@ -1,17 +1,15 @@
 """
 Tier-seeded ELO for the English pyramid. Ported from EFL_pyramid_elo.
 
-Every club starts at its tier's seed in the first season. Clubs first seen
-later enter at the lowest-tier seed (promoted from non-league). At each season
-boundary a club's rating regresses toward the seed of the tier it plays in.
+A club enters at the seed of the tier it first plays in (1888 founders tier 1,
+then tiers 2-4 as they appear in 1892, 1920 and 1958). At each season boundary
+a club's rating regresses toward the seed of the tier it plays in, once per
+season missed when there is a gap (war years, or seasons out of the league).
 """
-
-from collections import defaultdict
 
 import pandas as pd
 
 SEEDS = {1: 1740.0, 2: 1580.0, 3: 1450.0, 4: 1380.0}  # hand-tuned: promoted/relegated clubs show ~0 vs_elo bias
-ENTRY_TIER = 4
 K = 20.0
 HOME_ADV = 65.0
 REGRESS = 0.15  # weight on tier seed at each season boundary
@@ -44,22 +42,23 @@ def run_elo(matches: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
       starts:  (season, club, tier, start_elo).
     """
     ratings: dict[str, float] = {}
-    first = matches["season"].min()
+    last_season: dict[str, int] = {}
     start_rows = []
     cols = {c: [] for c in ["home_elo", "away_elo", "w_roll", "home_delta"]}
 
     for season, g in matches.groupby("season", sort=True):
-        tier_of = defaultdict(lambda: ENTRY_TIER)
+        tier_of = {}
         for t, h, a in zip(g["tier"], g["home_team"], g["away_team"]):
             tier_of[h] = tier_of[a] = t
         for club, tier in tier_of.items():
-            if season == first:
-                r = SEEDS[tier]
-            elif club in ratings:
-                r = (1 - REGRESS) * ratings[club] + REGRESS * SEEDS[tier]
+            if club in ratings:
+                # 1915-19 (four seasons missed) leaves 0.85^4 of the gap to the seed
+                n = max(1, season - last_season[club] - 1)
+                r = SEEDS[tier] + (ratings[club] - SEEDS[tier]) * (1 - REGRESS) ** n
             else:
-                r = SEEDS[ENTRY_TIER]
+                r = SEEDS[tier]
             ratings[club] = r
+            last_season[club] = season
             start_rows.append((season, club, tier, r))
 
         for row in g.itertuples(index=False):

@@ -24,7 +24,7 @@ def test_elo_seeds_conserves_regresses_and_reports_change():
     a_end_2000 = elo.SEEDS[1] + out.loc[0, "home_delta"] - out.loc[1, "home_delta"]
     exp_a = (1 - elo.REGRESS) * a_end_2000 + elo.REGRESS * elo.SEEDS[1]
     assert abs(s[(2001, "A")] - exp_a) < 1e-9
-    assert s[(2001, "N")] == elo.SEEDS[elo.ENTRY_TIER]
+    assert s[(2001, "N")] == elo.SEEDS[1]
     assert out.loc[0, "home_elo"] == elo.SEEDS[1]
     assert out.loc[1, "away_elo"] == elo.SEEDS[1] + out.loc[0, "home_delta"]
 
@@ -41,3 +41,25 @@ def test_expected_points_for_even_match():
     m = pd.DataFrame({"tier": [1], "w_roll": [0.5]})
     out = add_xp(m, {1: 0.5})   # P(draw) = 0.5, P(win) = 0.25 each: xp = 0.75 + 0.5
     assert abs(out.xp_h[0] - 1.25) < 1e-12 and abs(out.xp_a[0] - 1.25) < 1e-12
+
+
+def test_clubs_enter_at_the_seed_of_their_first_tier():
+    m = _m([
+        ("1920-08-28", 1920, 1, "A", "B", 1, 0),
+        ("1921-08-27", 1921, 3, "C", "D", 1, 0),   # C and D first appear in tier 3
+    ])
+    _, starts = elo.run_elo(m)
+    s = starts.set_index(["season", "club"])["start_elo"]
+    assert s[(1921, "C")] == s[(1921, "D")] == elo.SEEDS[3]
+
+
+def test_war_gap_regresses_once_per_missed_season():
+    m = _m([
+        ("1914-09-01", 1914, 1, "A", "B", 5, 0),
+        ("1919-08-30", 1919, 1, "A", "B", 0, 0),   # 1915-16 to 1918-19 missed: four regressions
+    ])
+    out, starts = elo.run_elo(m)
+    a_end = elo.SEEDS[1] + out.loc[0, "home_delta"]
+    s = starts.set_index(["season", "club"])["start_elo"]
+    expected = elo.SEEDS[1] + (a_end - elo.SEEDS[1]) * (1 - elo.REGRESS) ** 4
+    assert abs(s[(1919, "A")] - expected) < 1e-9

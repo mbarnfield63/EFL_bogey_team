@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.export import build_export
+from src.export import build_export, league_name
 
 
 def _matches():
@@ -12,7 +12,7 @@ def _matches():
         ("2003-02-01", 2002, 1, "z", "a", 3, 1, 1405.0, 1490.0, 0.9, 1.9, 12.0),
     ]
     return pd.DataFrame(rows, columns=["date", "season", "tier", "home_id", "away_id", "home_goals", "away_goals",
-                                       "home_elo", "away_elo", "xp_h", "xp_a", "home_delta"]).assign(date=lambda d: pd.to_datetime(d.date))
+                                       "home_elo", "away_elo", "xp_h", "xp_a", "home_delta"]).assign(date=lambda d: pd.to_datetime(d.date), div="E0")
 
 
 NAMES = {"a": "Alpha", "b": "Beta", "z": "Zeta"}
@@ -29,7 +29,7 @@ def test_club_files_hold_meetings_from_the_clubs_side_most_recent_first():
     assert (away_loss["elo"], away_loss["opp_elo"], away_loss["elo_delta"]) == (1490, 1405, -12)
     assert away_loss["xp"] == 1.9 and away_loss["shortfall"] == 1.9      # lost: 0 points
     home_win = a[-1]
-    assert (home_win["venue"], home_win["shortfall"], home_win["comp"], home_win["tier"]) == ("H", -1.4, "league", 1)
+    assert (home_win["venue"], home_win["shortfall"], home_win["comp"], home_win["tier"], home_win["league"]) == ("H", -1.4, "league", 1, "Premier League")
     b = files["b"]["meetings"]                          # the same game appears in Beta's file, from Beta's side
     assert (b[-1]["venue"], b[-1]["gf"], b[-1]["ga"], b[-1]["shortfall"], b[-1]["elo_delta"]) == ("A", 0, 2, 1.1, -10)
     assert files["a"]["opponents"]["z"] == {"name": "Zeta", "non_league": False}
@@ -45,3 +45,20 @@ def test_index_carries_clubs_headline_bogey_and_date():
     # Beta v Alpha: 1.1 (lost 0-2 away) + 0.3 (drew 1-1 at home) = 1.4
     assert clubs["b"]["bogey"]["score"] == 1.4
     assert "CC BY-SA 4.0" in index["licence"]
+
+
+def test_league_names_follow_the_1892_1992_and_2004_renames():
+    cases = [  # (season, tier, div, name)
+        (1888, 1, "1", "Football League"),
+        (1991, 1, "1", "Division 1"),
+        (1950, 3, "3N", "Division 3 North"),
+        (1950, 3, "3S", "Division 3 South"),
+        (1975, 4, "4", "Division 4"),
+        (1992, 1, "E0", "Premier League"),
+        (1992, 2, "E1", "EFL Division 1"),
+        (2003, 4, "E3", "EFL Division 3"),
+        (2004, 2, "E1", "Championship"),
+        (2004, 3, "E2", "League One"),
+        (2026, 4, "E3", "League Two"),
+    ]
+    assert [league_name(s, t, d) for s, t, d, _ in cases] == [n for *_, n in cases]
