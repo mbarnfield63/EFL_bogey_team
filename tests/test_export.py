@@ -62,3 +62,18 @@ def test_league_names_follow_the_1892_1992_and_2004_renames():
         (2026, 4, "E3", "League Two"),
     ]
     assert [league_name(s, t, d) for s, t, d, _ in cases] == [n for *_, n in cases]
+
+
+def test_cup_meeting_carries_round_venue_pens_and_non_league_flag():
+    m = pd.DataFrame([{
+        "date": pd.Timestamp("2005-05-21"), "season": 2004, "tier": None, "div": None, "home_id": "a", "away_id": "z",
+        "home_goals": 0, "away_goals": 0, "home_elo": 1600.0, "away_elo": 1250.0, "xp_h": 2.0, "xp_a": 0.7,
+        "home_delta": -8.0, "comp": "fa_cup", "round": "Final", "neutral": True, "aet": True,
+        "home_pens": 5, "away_pens": 4, "attendance": 71876, "home_nl": False, "away_nl": True,
+    }])
+    _, files = build_export(m, NAMES, {"a": "Premier League", "z": "League Two"}, as_of="2026-12-13")
+    a, z = files["a"]["meetings"][0], files["z"]["meetings"][0]
+    assert (a["comp"], a["round"], a["venue"], a["aet"], a["pens"], a["tier"], a["league"]) == ("fa_cup", "Final", "N", True, "W 5-4", None, None)
+    assert (a["shortfall"], a["opp_nl"], a["elo_delta"], a["attendance"]) == (1.0, True, -8, 71876)  # shootout counts as a draw
+    assert (z["venue"], z["pens"], z["elo_delta"]) == ("N", "L 4-5", 0)                 # the non-league side is never updated
+    assert files["a"]["opponents"]["z"]["non_league"] is True

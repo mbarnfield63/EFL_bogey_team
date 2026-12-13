@@ -63,3 +63,31 @@ def test_war_gap_regresses_once_per_missed_season():
     s = starts.set_index(["season", "club"])["start_elo"]
     expected = elo.SEEDS[1] + (a_end - elo.SEEDS[1]) * (1 - elo.REGRESS) ** 4
     assert abs(s[(1919, "A")] - expected) < 1e-9
+
+
+def _cup(rows):
+    """league rows plus cup rows: (date, season, comp, tier, home, away, hg, ag, neutral)"""
+    cols = ["date", "season", "comp", "tier", "home_team", "away_team", "home_goals", "away_goals", "neutral"]
+    return pd.DataFrame(rows, columns=cols).assign(date=lambda d: pd.to_datetime(d["date"]))
+
+
+def test_cup_meeting_v_non_league_uses_fixed_rating_and_updates_only_the_league_club():
+    m = _cup([
+        ("2000-08-01", 2000, "league", 4, "A", "B", 1, 1, False),
+        ("2000-11-01", 2000, "fa_cup", None, "N", "A", 1, 0, False),   # N plays no league game this season
+    ])
+    out, _ = elo.run_elo(m)
+    cup = out.iloc[1]
+    assert cup.home_elo == elo.NON_LEAGUE and cup.home_nl and not cup.away_nl
+    assert cup.home_delta > 0                                         # A lost: A's rating falls by home_delta
+    assert "N" not in set(_.club)                                     # N never gets a persistent rating
+
+
+def test_neutral_venue_has_no_home_advantage():
+    m = _cup([
+        ("2000-08-01", 2000, "league", 1, "A", "B", 1, 1, False),
+        ("2001-05-01", 2000, "fa_cup", None, "A", "B", 1, 1, True),
+    ])
+    out, _ = elo.run_elo(m)
+    final = out.iloc[1]
+    assert abs(final.w_roll - elo.expected_score(final.home_elo - final.away_elo)) < 1e-12

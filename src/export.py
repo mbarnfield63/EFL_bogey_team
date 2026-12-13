@@ -33,29 +33,51 @@ def league_name(season: int, tier: int, div: str) -> str:
 
 
 def club_side(m: pd.DataFrame) -> pd.DataFrame:
-    """Two rows per match, one from each side: club, opp, venue, gf, ga, elo, opp_elo, xp, shortfall, elo_delta."""
-    league = [league_name(s, t, d) for s, t, d in zip(m.season, m.tier, m["div"])]
+    """Two rows per match, one from each side: club, opp, comp, round, league, venue, gf, ga, aet, pens,
+    attendance, elo, opp_elo, opp_nl, xp, shortfall, elo_delta. A side on the fixed non-league rating
+    has no rating change."""
+    defaults = {"comp": "league", "round": None, "neutral": False, "aet": False, "home_pens": pd.NA,
+                "away_pens": pd.NA, "attendance": pd.NA, "home_nl": False, "away_nl": False}
+    m = m.assign(**{k: v for k, v in defaults.items() if k not in m})
+    # league rows carry no cup fields after the league and cup frames are joined
+    m = m.assign(**{k: m[k].fillna(False).astype(bool) for k in ("neutral", "aet", "home_nl", "away_nl")})
+    is_league = m.comp.eq("league")
+    league = [league_name(s, int(t), d) if lg else None
+              for s, t, d, lg in zip(m.season, m.tier, m["div"], is_league)]
+    venue = np.where(m.neutral, "N", "")
 
-    def side(club, opp, venue, gf, ga, elo, opp_elo, xp, sign):
+    def side(club, opp, home, gf, ga, elo, opp_elo, xp, pens, opp_pens, nl, opp_nl, sign):
         pts = np.where(m[gf] > m[ga], 3, np.where(m[gf] == m[ga], 1, 0))
+        shootout = m[pens].notna()
         return pd.DataFrame({
-            "date": m.date, "season": m.season, "tier": m.tier, "league": league, "club": m[club], "opp": m[opp], "venue": venue,
-            "gf": m[gf], "ga": m[ga], "elo": m[elo], "opp_elo": m[opp_elo], "xp": m[xp].round(2),
-            "shortfall": (m[xp] - pts).round(2), "elo_delta": sign * m.home_delta,
+            "date": m.date, "season": m.season, "comp": m.comp, "round": m["round"], "tier": m.tier.where(is_league),
+            "league": league, "club": m[club], "opp": m[opp], "venue": np.where(venue == "N", "N", home),
+            "gf": m[gf], "ga": m[ga], "aet": m.aet,
+            "pens": [f"{'W' if p > q else 'L'} {int(p)}-{int(q)}" if s else None
+                     for p, q, s in zip(m[pens], m[opp_pens], shootout)],
+            "attendance": m.attendance, "elo": m[elo], "opp_elo": m[opp_elo], "opp_nl": m[opp_nl],
+            "xp": m[xp].round(2), "shortfall": (m[xp] - pts).round(2),
+            "elo_delta": np.where(m[nl], 0.0, sign * m.home_delta),
         })
     both = pd.concat([
-        side("home_id", "away_id", "H", "home_goals", "away_goals", "home_elo", "away_elo", "xp_h", 1),
-        side("away_id", "home_id", "A", "away_goals", "home_goals", "away_elo", "home_elo", "xp_a", -1),
+        side("home_id", "away_id", "H", "home_goals", "away_goals", "home_elo", "away_elo", "xp_h",
+             "home_pens", "away_pens", "home_nl", "away_nl", 1),
+        side("away_id", "home_id", "A", "away_goals", "home_goals", "away_elo", "home_elo", "xp_a",
+             "away_pens", "home_pens", "away_nl", "home_nl", -1),
     ])
     return both.sort_values(["date", "club"], ascending=[False, True], kind="stable", ignore_index=True)
 
 
 def _row(r) -> dict:
     return {
-        "date": f"{r.date:%Y-%m-%d}", "season": int(r.season), "comp": "league", "tier": int(r.tier), "league": r.league,
-        "opp": r.opp, "venue": r.venue, "gf": int(r.gf), "ga": int(r.ga), "aet": False, "pens": None,
-        "elo": round(r.elo), "opp_elo": round(r.opp_elo), "xp": float(r.xp), "shortfall": float(r.shortfall),
-        "elo_delta": round(r.elo_delta),
+        "date": f"{r.date:%Y-%m-%d}", "season": int(r.season), "comp": r.comp,
+        "round": r.round if isinstance(r.round, str) else None,
+        "tier": None if pd.isna(r.tier) else int(r.tier), "league": r.league if isinstance(r.league, str) else None,
+        "opp": r.opp, "venue": r.venue, "gf": int(r.gf), "ga": int(r.ga), "aet": bool(r.aet),
+        "pens": r.pens if isinstance(r.pens, str) else None,
+        "attendance": None if pd.isna(r.attendance) else int(r.attendance),
+        "elo": round(r.elo), "opp_elo": round(r.opp_elo), "opp_nl": bool(r.opp_nl),
+        "xp": float(r.xp), "shortfall": float(r.shortfall), "elo_delta": round(r.elo_delta),
     }
 
 
@@ -71,7 +93,8 @@ def build_export(m: pd.DataFrame, names: dict[str, str], leagues: dict[str, str]
         mine = rows[rows.club == cid]
         files[cid] = {
             "club_id": cid,
-            "opponents": {o: {"name": names[o], "non_league": False} for o in sorted(mine.opp.unique())},
+            # non_league: every Meeting with that Opponent was on the fixed rating (no rating line to chart)
+            "opponents": {o: {"name": names[o], "non_league": bool(g.opp_nl.all())} for o, g in mine.groupby("opp")},
             "meetings": [_row(r) for r in mine.itertuples(index=False)],
         }
         b = best.loc[cid] if cid in best.index else None
@@ -83,6 +106,6 @@ def build_export(m: pd.DataFrame, names: dict[str, str], leagues: dict[str, str]
 
 def write_export(index: dict, files: dict, out: Path = SITE_DATA) -> None:
     (out / "clubs").mkdir(parents=True, exist_ok=True)
-    (out / "index.json").write_text(json.dumps(index, separators=(",", ":")))
+    (out / "index.json").write_text(json.dumps(index, separators=(",", ":"), allow_nan=False))
     for cid, f in files.items():
-        (out / "clubs" / f"{cid}.json").write_text(json.dumps(f, separators=(",", ":")))
+        (out / "clubs" / f"{cid}.json").write_text(json.dumps(f, separators=(",", ":"), allow_nan=False))
