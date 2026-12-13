@@ -14,6 +14,7 @@ import pandas as pd
 RAW_DIR = Path("data/raw")
 URL = "https://football-data.co.uk/mmz4281/{code}/{div}.csv"
 FIRST_SEASON = 1993  # start year of 1993-94, the first football-data season
+ESD_FIRST = 1888  # league ELO and every competition start in 1888-89
 ESD_URL = "https://raw.githubusercontent.com/jalapic/engsoccerdata/master/data-raw/england.csv"
 DIVISIONS = {"E0": 1, "E1": 2, "E2": 3, "E3": 4}
 _COLS = ["Div", "Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"]
@@ -132,3 +133,98 @@ def _validate(m: pd.DataFrame, current: int) -> None:
         if len(g) != expected:
             bad.append(f"{season} {div}: {len(g)} matches, expected {expected} ({n} teams)")
     assert not bad, "match count mismatches:\n" + "\n".join(bad)
+
+
+# --- cups (engsoccerdata to 2018-19) ----------------------------------------
+
+ESD_CUP_URL = "https://raw.githubusercontent.com/jalapic/engsoccerdata/master/data-raw/{name}.csv"
+ESD_CUP_LAST = 2018  # engsoccerdata cup files stop at 2018-19
+_TIE = {"replay": "replay", "replay1": "replay", "replay2": "2nd replay", "replay3": "3rd replay",
+        "replay4": "4th replay", "leg1": "1st leg", "leg2": "2nd leg"}
+
+
+def _esd_cup_file(name: str) -> pd.DataFrame:
+    path = RAW_DIR / f"{name}.csv"
+    if not path.exists():
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            with urllib.request.urlopen(ESD_CUP_URL.format(name=name), timeout=120) as r:
+                path.write_bytes(r.read())
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"download failed for engsoccerdata {name}: {e}") from e
+    d = pd.read_csv(path, dtype=str)
+    d["Season"] = d.Season.astype(int)
+    return d[(d.Season >= ESD_FIRST) & (d.Season <= ESD_CUP_LAST)]
+
+
+def round_label(rnd: str, last_numbered: int) -> str:
+    """engsoccerdata round codes to page labels. The last numbered round of a
+    season is the quarter-final (round 6 in the modern FA Cup, 5 in the League Cup)."""
+    r = rnd.lower()
+    if r in ("s", "semi", "semi-final"):
+        return "SF"
+    if r in ("f", "final"):
+        return "Final"
+    if r == "quarter-final" or (r.isdigit() and int(r) == last_numbered):
+        return "QF"
+    if r == "3pp":
+        return "3rd place"
+    if r == "prelim":
+        return "Prelim"
+    return f"R{r}"
+
+
+def _cup_frame(d: pd.DataFrame, comp: str, neutral: pd.Series, tie: pd.Series,
+               home_pens: pd.Series, away_pens: pd.Series, aet: pd.Series) -> pd.DataFrame:
+    num = pd.to_numeric(d["round"], errors="coerce")
+    last = num.groupby(d.Season).transform("max")
+    rnd = [round_label(r, l) for r, l in zip(d["round"], last)]
+    rnd = [f"{r} {_TIE[t]}" if t in _TIE else r for r, t in zip(rnd, tie)]
+    return pd.DataFrame({
+        "date": pd.to_datetime(d.Date, format="%Y-%m-%d"), "season": d.Season,
+        "home_team": d.home.str.strip(), "away_team": d.visitor.str.strip(),
+        "home_goals": d.hgoal.astype(int), "away_goals": d.vgoal.astype(int),
+        "comp": comp, "round": rnd, "neutral": neutral.to_numpy(), "aet": aet.to_numpy(),
+        "home_pens": pd.to_numeric(home_pens, errors="coerce").astype("Int64").to_numpy(),
+        "away_pens": pd.to_numeric(away_pens, errors="coerce").astype("Int64").to_numpy(),
+        "attendance": pd.to_numeric(d.attendance.str.replace(",", ""), errors="coerce").astype("Int64").to_numpy(),
+        "source": "esd",
+    })
+
+
+def _playoff_pens(d: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """'5-4 Torquay United' -> the winner's score first; split into home/away."""
+    hp, ap = [], []
+    for pens, home in zip(d.pens, d.home):
+        if not isinstance(pens, str):
+            hp.append(None); ap.append(None); continue
+        score, winner = pens.split(" ", 1)
+        w, l = score.split("-")
+        hp.append(w if winner == home else l); ap.append(l if winner == home else w)
+    return pd.Series(hp, index=d.index), pd.Series(ap, index=d.index)
+
+
+def load_cups() -> pd.DataFrame:
+    """FA Cup proper rounds, League Cup and League play-offs from engsoccerdata, to 2018-19.
+    Scores are after extra time; a shootout is recorded in home_pens/away_pens and counts as a draw."""
+    fa = _esd_cup_file("facup")
+    # void, walked-over and disqualified ties were not played as recorded;
+    # 1945-46 had no league season, so no rating for any club that season
+    fa = fa[fa.nonmatch.isna() & (fa.Season != 1945)]
+    lc = _esd_cup_file("leaguecup")
+    po = _esd_cup_file("englandplayoffs")
+    po = po[po.division.isin(["2", "3", "4"])]  # League play-offs only: no test matches or non-league
+    po_hp, po_ap = _playoff_pens(po)
+    frames = [
+        _cup_frame(fa, "fa_cup", fa.neutral.eq("yes"), fa.tie, fa.hp, fa.vp, fa.aet.eq("yes")),
+        # no neutral flag and no extra-time data; single-match finals (1967 on) are at Wembley
+        _cup_frame(lc, "league_cup", lc["round"].str.lower().eq("final") & lc.leg.eq("0"),
+                   lc.tie.where(lc.leg.eq("0"), "leg" + lc.leg), pd.Series(pd.NA, index=lc.index),
+                   pd.Series(pd.NA, index=lc.index), pd.Series(False, index=lc.index)),
+        # the flag also marks two-legged semi-finals as neutral; only finals are
+        _cup_frame(po, "playoffs", po.neutral.eq("yes") & po["round"].eq("f"), po.tie, po_hp, po_ap, po.aet.eq("yes")),
+    ]
+    c = pd.concat(frames, ignore_index=True)
+    dup = c.duplicated(["comp", "date", "home_team", "away_team"])
+    assert not dup.any(), f"duplicate cup matches:\n{c[dup].head()}"
+    return c

@@ -190,7 +190,7 @@ function renderDrawer(file, club, opp) {
   d.classList.toggle("open", !!m);
   if (!m) return;
   const pts = m.gf > m.ga ? 3 : m.gf === m.ga ? 1 : 0;
-  const nl = file.opponents[m.opp]?.non_league ? ` <span class="tag">non-league fixed</span>` : "";
+  const nl = m.opp_nl ? ` <span class="tag">non-league fixed</span>` : "";
   const goals = m.goals?.length ? `<dt>Goals</dt><dd><ul class="goals">${m.goals.map(g => `<li>${g.min}′ ${esc(g.name)} <span class="mut">(${esc(g.for ? club : opp(m.opp))})</span></li>`).join("")}</ul></dd>` : "";
   d.innerHTML = `<p><button class="chip" data-close="1" aria-label="Close">Close ✕</button></p>
     <h2>${esc(club)} ${scoreText(m)} ${esc(opp(m.opp))}</h2>
