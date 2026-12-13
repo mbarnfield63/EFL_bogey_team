@@ -1,18 +1,14 @@
-"""Pipeline: results -> club ids -> ELO -> expected points -> k fit -> page export in site/data/."""
+"""Pipeline: results -> club ids -> ELO -> expected points -> page export in site/data/."""
 
 import pandas as pd
 
-from src.bogey import fit_k
+from src.bogey import matchup_variance
 from src.clubs import load_clubs, resolve
 from src.data import load_matches
 from src.elo import run_elo
 from src.export import build_export, club_side, write_export
 from src.xp import add_xp, fit_draw_const
 
-# ponytail: placeholder k. The empirical Bayes fit finds no matchup effect in post-1993 league data
-# (tau^2 <= 0, k infinite). Replace once "What should k be when the data shows no matchup effect?"
-# (https://github.com/mbarnfield63/EFL_bogey_team/issues/21) decides.
-K_PLACEHOLDER = 20.0
 LEAGUES = {1: "Premier League", 2: "Championship", 3: "League One", 4: "League Two"}
 
 
@@ -34,15 +30,10 @@ def main() -> None:
     assert len(leagues) == 92, f"expected 92 Clubs in the current season, found {len(leagues)}"
 
     rows = club_side(m)
-    try:
-        print(f"fitted k = {fit_k(rows[rows.club.isin(leagues)]):.2f} (not used)")
-    except ValueError as e:
-        print(f"k fit: {e}")
-    k = K_PLACEHOLDER
-    print(f"using placeholder k = {k}")
+    sigma2, tau2 = matchup_variance(rows[rows.club.isin(leagues)])
+    print(f"matchup variance: sigma^2 = {sigma2:.3f} per Meeting, tau^2 = {tau2:.4f} (<= 0: no lasting matchup effect)")
     names = dict(zip(clubs.club_id, clubs.display_name))
-    index, files = build_export(m, names, leagues, k, f"{pd.Timestamp.today():%Y-%m-%d}")
-    index["k_note"] = "placeholder, see https://github.com/mbarnfield63/EFL_bogey_team/issues/21"
+    index, files = build_export(m, names, leagues, f"{pd.Timestamp.today():%Y-%m-%d}")
     write_export(index, files)
     print(f"wrote site/data/index.json and {len(files)} club files")
 

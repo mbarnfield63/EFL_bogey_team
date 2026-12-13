@@ -20,7 +20,7 @@ LEAGUES = {"a": "Premier League", "b": "Championship"}
 
 
 def test_club_files_hold_meetings_from_the_clubs_side_most_recent_first():
-    index, files = build_export(_matches(), NAMES, LEAGUES, k=1.0, as_of="2026-12-13")
+    index, files = build_export(_matches(), NAMES, LEAGUES, as_of="2026-12-13")
     assert set(files) == {"a", "b"}                     # no file for an Opponent outside the 92
     a = files["a"]["meetings"]
     assert [m["date"] for m in a] == ["2003-02-01", "2002-02-01", "2002-01-01", "2001-01-01"]
@@ -35,11 +35,13 @@ def test_club_files_hold_meetings_from_the_clubs_side_most_recent_first():
     assert files["a"]["opponents"]["z"] == {"name": "Zeta", "non_league": False}
 
 
-def test_index_carries_clubs_headline_bogey_k_and_date():
-    index, _ = build_export(_matches(), NAMES, LEAGUES, k=1.0, as_of="2026-12-13")
-    assert (index["k"], index["data_as_of"]) == (1.0, "2026-12-13")
+def test_index_carries_clubs_headline_bogey_and_date():
+    index, _ = build_export(_matches(), NAMES, LEAGUES, as_of="2026-12-13")
+    assert index["data_as_of"] == "2026-12-13" and "k" not in index
     clubs = {c["club_id"]: c for c in index["clubs"]}
     assert clubs["a"]["name"] == "Alpha" and clubs["a"]["league"] == "Premier League"
-    # Alpha v Zeta: shortfalls 2.0 and 1.9 -> 3.9 / (2 + 1); v Beta: -1.4 + 0.4 -> -1.0 / 3
-    assert clubs["a"]["bogey"] == {"opp": "z", "name": "Zeta", "score": 1.3, "n": 2}
+    # Alpha v Zeta: shortfalls 2.0 + 1.9 = 3.9; v Beta: -1.4 + 0.4 = -1.0
+    assert clubs["a"]["bogey"] == {"opp": "z", "name": "Zeta", "score": 3.9, "n": 2}
+    # Beta v Alpha: 1.1 (lost 0-2 away) + 0.3 (drew 1-1 at home) = 1.4
+    assert clubs["b"]["bogey"]["score"] == 1.4
     assert "CC BY-SA 4.0" in index["licence"]

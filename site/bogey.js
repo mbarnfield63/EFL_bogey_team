@@ -1,10 +1,10 @@
 // Bogey score, shared by the page and tests/test_page_scores.mjs.
-// Same rule as src/bogey.py: sum of Points shortfall / (n + k), Opponents with 2+ Meetings,
+// Same rule as src/bogey.py: total Points shortfall per Opponent, Opponents with 2+ Meetings,
 // ties broken by more Meetings, then the most recent Meeting.
 export const MIN_MEETINGS = 2;
 export const result = m => (m.gf > m.ga ? "W" : m.gf < m.ga ? "L" : "D");
 
-export function ranking(meetings, k, keep) {
+export function ranking(meetings, keep) {
   const by = {};
   for (const m of meetings) {
     if (!keep(m)) continue;
@@ -14,6 +14,6 @@ export function ranking(meetings, k, keep) {
   }
   return Object.values(by)
     .filter(v => v.n >= MIN_MEETINGS)
-    .map(v => ({ ...v, score: v.total / (v.n + k) }))
+    .map(v => ({ ...v, score: v.total }))
     .sort((a, b) => b.score - a.score || b.n - a.n || b.last.localeCompare(a.last));
 }

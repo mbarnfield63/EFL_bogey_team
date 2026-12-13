@@ -43,13 +43,13 @@ def _row(r) -> dict:
     }
 
 
-def build_export(m: pd.DataFrame, names: dict[str, str], leagues: dict[str, str], k: float, as_of: str):
+def build_export(m: pd.DataFrame, names: dict[str, str], leagues: dict[str, str], as_of: str):
     """m: matches with home_id/away_id, goals, pre-match elos, xp_h/xp_a, home_delta.
     names: club_id -> display name. leagues: the 92 Clubs, club_id -> 2026-27 league.
     Returns (index, files) where files maps club_id -> club file dict."""
     rows = club_side(m)
     rows = rows[rows.club.isin(leagues)]
-    best = bogey_scores(rows, k).groupby("club").head(1).set_index("club")
+    best = bogey_scores(rows).groupby("club").head(1).set_index("club")
     files, clubs = {}, []
     for cid, league in leagues.items():
         mine = rows[rows.club == cid]
@@ -61,7 +61,7 @@ def build_export(m: pd.DataFrame, names: dict[str, str], leagues: dict[str, str]
         b = best.loc[cid] if cid in best.index else None
         clubs.append({"club_id": cid, "name": names[cid], "league": league,
                       "bogey": None if b is None else {"opp": b.opp, "name": names[b.opp], "score": round(float(b.score), 2), "n": int(b.n)}})
-    index = {"data_as_of": as_of, "k": k, "licence": LICENCE, "clubs": clubs}
+    index = {"data_as_of": as_of, "licence": LICENCE, "clubs": clubs}
     return index, files
 
 
