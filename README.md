@@ -20,7 +20,8 @@ Raw source files cache in `data/raw/` and the page data lands in `site/data/`. N
 - **ELO**: one rating per club. Each club starts at its tier's seed (Premier League 1740, Championship 1580, League One 1450, League Two 1380). K = 20, home advantage +65, and a goal-margin multiplier. At each season boundary, ratings regress 15% toward the seed of the club's tier.
 - **Expected points**: from the pre-match ratings. The draw probability is `c * 4W(1-W)`, with `c` fitted per tier, and expected points = 3 P(win) + P(draw).
 - **Points shortfall**: the expected points in one meeting minus the points actually taken (3/1/0). A defeat by a weaker opponent costs more than a defeat by a stronger one.
-- **Bogey score**: the sum of a club's shortfalls against one opponent divided by (meetings + k). This pulls small samples toward zero. Only opponents met at least twice count. The page recomputes the score under its date and competition filters.
+- **Bogey score**: the total of a club's shortfalls against one opponent, so the points it dropped against that opponent beyond what ELO expected. Only opponents met at least twice count. The page recomputes the score under its date and competition filters.
+- **Bogeys are history, not destiny.** Across about 9,300 club-opponent pairs since 1993, results against any one opponent do not depart from ELO's expectation by more than chance would give: the spread of each pair's average shortfall is no wider than noise alone produces. So a bogey team tells you where a club has dropped points, not where it will next drop them. This is why the score is a plain total and not an average shrunk toward zero (ADR 0005).
 
 The decisions behind these rules are recorded in `docs/adr/` and in the closed planning issues.
 
