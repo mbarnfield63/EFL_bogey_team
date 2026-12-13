@@ -1,0 +1,12 @@
+[project]
+name = "efl-bogey-team"
+version = "0.1.0"
+description = "Each EFL club's bogey team: the opponent it most under-performs against, judged against ELO expectation"
+requires-python = ">=3.12"
+dependencies = ["pandas>=3.0.6"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
