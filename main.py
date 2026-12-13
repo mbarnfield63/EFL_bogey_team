@@ -16,8 +16,10 @@ def main() -> None:
     m = load_matches()
     print(f"{len(m):,} league matches, {m.date.min():%Y-%m-%d} to {m.date.max():%Y-%m-%d}")
     clubs = load_clubs()
-    m["home_id"] = resolve(clubs, "fd", m.home_team, m.season)
-    m["away_id"] = resolve(clubs, "fd", m.away_team, m.season)
+    for side in ("home", "away"):
+        m[f"{side}_id"] = pd.concat(
+            [resolve(clubs, src, g[f"{side}_team"], g.season) for src, g in m.groupby("source")]
+        )
 
     # ELO keys on club_id so renamed source names share one rating
     m, _ = run_elo(m.assign(home_team=m.home_id, away_team=m.away_id))
