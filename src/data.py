@@ -17,7 +17,7 @@ FIRST_SEASON = 1993  # start year of 1993-94, the first football-data season
 ESD_FIRST = 1888  # league ELO and every competition start in 1888-89
 ESD_URL = "https://raw.githubusercontent.com/jalapic/engsoccerdata/master/data-raw/england.csv"
 DIVISIONS = {"E0": 1, "E1": 2, "E2": 3, "E3": 4}
-_COLS = ["Div", "Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"]
+_COLS = ["Div", "Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "B365H", "B365D", "B365A"]  # odds for the benchmark only
 
 # (season, div) -> expected match count where a full season did not complete
 # or clubs were removed mid-season. Anything else must equal n*(n-1).
