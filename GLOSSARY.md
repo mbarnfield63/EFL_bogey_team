@@ -9,7 +9,7 @@ _Avoid_: lineage, legal entity
 
 **Meeting**: one competitive match between a Club and an Opponent in the league, the FA Cup, the League Cup, the EFL Trophy or the play-offs. Each replay and each leg is its own Meeting. Friendlies, the Community Shield and other minor cups are not Meetings.
 
-**ELO expectation**: the result a Club was expected to get in a Meeting, given both sides' ratings just before kick-off.
+**ELO expectation**: the result a Club was expected to get in a Meeting, given both sides' ratings just before kick-off and the competition.
 
 **Points shortfall**: in one Meeting, the points a Club was expected to take from its ELO expectation minus the points it actually took (3 for a win, 1 for a draw, 0 for a defeat). Positive means the Club did worse than expected, so a defeat by a weaker Opponent gives a bigger shortfall than a defeat by a stronger one.
 

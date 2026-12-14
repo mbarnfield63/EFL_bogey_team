@@ -91,3 +91,26 @@ def test_neutral_venue_has_no_home_advantage():
     out, _ = elo.run_elo(m)
     final = out.iloc[1]
     assert abs(final.w_roll - elo.expected_score(final.home_elo - final.away_elo)) < 1e-12
+
+
+def test_cup_factor_shrinks_the_rating_gap_but_not_home_advantage():
+    m = _cup([
+        ("2000-08-01", 2000, "league", 1, "A", "B", 3, 0, False),        # A ends above B
+        ("2000-11-01", 2000, "fa_cup", None, "A", "B", 1, 1, False),
+        ("2000-11-08", 2000, "playoffs", None, "A", "B", 1, 1, False),  # no factor given: plain expectation
+    ])
+    out, _ = elo.run_elo(m, home_adv={2000: 60.0}, cup_factor={"fa_cup": 0.5})
+    cup, po = out.iloc[1], out.iloc[2]
+    assert abs(cup.w_roll - elo.expected_score(0.5 * (cup.home_elo - cup.away_elo) + 60.0)) < 1e-12
+    assert abs(po.w_roll - elo.expected_score(po.home_elo - po.away_elo + 60.0)) < 1e-12
+
+
+def test_non_league_side_gets_the_rating_of_its_decade():
+    m = _cup([
+        ("1905-08-01", 1905, "league", 1, "A", "B", 1, 1, False),
+        ("1906-01-10", 1905, "fa_cup", None, "N", "A", 1, 0, False),
+        ("1925-08-01", 1925, "league", 1, "A", "B", 1, 1, False),
+        ("1926-01-10", 1925, "fa_cup", None, "N", "A", 1, 0, False),
+    ])
+    out, _ = elo.run_elo(m, non_league={1900: 1500.0, 1920: 1300.0})
+    assert out.home_elo[1] == 1500.0 and out.home_elo[3] == 1300.0

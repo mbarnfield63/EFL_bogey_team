@@ -40,7 +40,8 @@ def main(check: bool = False) -> None:
     # ELO keys on club_id so renamed source names share one rating
     m, starts, k = fit(m.assign(home_team=m.home_id, away_team=m.away_id))
     print("home advantage by era:", {e: round(v) for e, v in k["home_adv"].items()},
-          f"non-league rating {k['non_league']:.0f}")
+          "non-league rating by era:", {e: round(v) for e, v in k["non_league"].items()},
+          "cup factor:", {c: round(v, 2) for c, v in k["cup_factor"].items()})
 
     rows = club_side(m)
     sigma2, tau2 = matchup_variance(rows[rows.club.isin(leagues)])
