@@ -2,8 +2,9 @@
 Fits the per-era constants on the full history and runs the calibration checks (issue #7, issue #18).
 
 fit(): home advantage per era from league results, draw constant c per league tier or cup competition
-per era, and the one fixed non-league rating, set so league v non-league Meetings show zero mean Points
-shortfall. Ratings depend on all three, so the fit alternates with run_elo until the values settle.
+per era, the cup factor per competition (zero mean shortfall for cup favourites, ADR 0006) and the fixed
+non-league rating per era (zero mean shortfall for league sides v non-league sides). Ratings depend on all
+four, so the fit alternates with run_elo until the values settle.
 
 report(): the checks, printed by `uv run python main.py --report`. Results go on the calibration ticket.
 """
@@ -61,34 +62,72 @@ def _shortfall(w, c, pts):
     return 3 * w - d / 2 - pts
 
 
-def fit_non_league(m: pd.DataFrame, home_adv: dict, c: dict) -> float:
-    """The fixed non-league rating at which the league side's mean Points shortfall is zero."""
+CUPS = ("fa_cup", "league_cup", "efl_trophy")  # play-offs show no favourite bias and keep factor 1 (ADR 0006)
+
+
+def fit_cup_factor(m: pd.DataFrame, home_adv: dict, c: dict) -> dict:
+    """comp -> factor on the rating gap at which the favourite's mean Points shortfall is zero, over cup
+    Meetings between two league sides. The favourite is the higher-rated side: picked by expected score, home
+    advantage would make the home side favourite as the factor nears 0, and the shortfall would never cross zero."""
+    cup = m[m.comp.isin(CUPS) & ~m.home_nl.astype(bool) & ~m.away_nl.astype(bool)]
+    out = {}
+    for comp, g in cup.groupby("comp"):
+        diff = (g.home_elo - g.away_elo).to_numpy()
+        ha = np.where(g.neutral.astype(bool), 0.0, g.season.map(era).map(home_adv).fillna(HOME_ADV))
+        cc = g.c_key.map(c).to_numpy()
+        pts_h = np.where(g.home_goals > g.away_goals, 3, np.where(g.home_goals == g.away_goals, 1, 0))
+        pts_a = np.where(g.home_goals < g.away_goals, 3, np.where(g.home_goals == g.away_goals, 1, 0))
+
+        fav = diff >= 0
+
+        def fav_shortfall(lam):
+            # the favourite's expected score rises with lam, so its shortfall does too
+            w = expected_score(lam * diff + ha)
+            return np.where(fav, _shortfall(w, cc, pts_h), _shortfall(1 - w, cc, pts_a)).mean()
+
+        out[comp] = _bisect(fav_shortfall, 0.0, 3.0)
+    return out
+
+
+def fit_non_league(m: pd.DataFrame, home_adv: dict, c: dict, cup_factor: dict) -> dict:
+    """era -> fixed non-league rating at which the league side's mean Points shortfall is zero, with the cup
+    factor applied (every such Meeting is a cup Meeting)."""
     one, r, ha, pts = _v_non_league(m, home_adv)
+    lam = one.comp.map(cup_factor).fillna(1.0).to_numpy()
     cc = one.c_key.map(c).to_numpy()
-    # a stronger non-league side lowers the league side's expected points, so -shortfall rises with nl
-    return _bisect(lambda nl: -_shortfall(expected_score(r - nl + ha), cc, pts).mean(), 500, 2000)
+    e = one.season.map(era).to_numpy()
+    out = {}
+    for x in np.unique(e):
+        i = e == x
+        # a stronger non-league side lowers the league side's expected points, so -shortfall rises with nl
+        out[int(x)] = _bisect(lambda nl: -_shortfall(expected_score(lam[i] * (r[i] - nl) + ha[i]), cc[i], pts[i]).mean(), 500, 2500)
+    return out
 
 
 def fit(m: pd.DataFrame, rounds: int = 8, tol: float = 0.5):
     """Returns (m with ratings, c_key and expected points, starts, constants)."""
-    ha, nl = {}, NON_LEAGUE
+    ha, nl, lam = {}, {}, {}
     for i in range(rounds):
-        out, _ = run_elo(m, ha, nl)
+        out, _ = run_elo(m, ha, nl, lam)
         out["c_key"] = c_keys(out)
         c = fit_draw_const(out, by="c_key")
         new_ha = fit_home_adv(out)
-        new_nl = fit_non_league(out, new_ha, c)
-        change = max(abs(new_nl - nl), *(abs(v - ha.get(e, HOME_ADV)) for e, v in new_ha.items()))
-        ha, nl = new_ha, new_nl
+        new_lam = fit_cup_factor(out, new_ha, c)
+        new_nl = fit_non_league(out, new_ha, c, new_lam)
+        change = max(*(abs(v - nl.get(e, NON_LEAGUE)) for e, v in new_nl.items()),
+                     *(abs(v - ha.get(e, HOME_ADV)) for e, v in new_ha.items()),
+                     # a factor change of 0.01 moves a 400 Elo gap by 4 Elo
+                     *(400 * abs(v - lam.get(k, 1.0)) for k, v in new_lam.items()))
+        ha, nl, lam = new_ha, new_nl, new_lam
         print(f"fit round {i + 1}: largest change {change:.2f} Elo")
         if change < tol:
             break
     else:
         raise RuntimeError(f"constants did not settle in {rounds} rounds (last change {change:.2f})")
-    out, starts = run_elo(m, ha, nl)
+    out, starts = run_elo(m, ha, nl, lam)
     out["c_key"] = c_keys(out)
     c = fit_draw_const(out, by="c_key")
-    return add_xp(out, c, by="c_key"), starts, {"home_adv": ha, "non_league": nl, "draw_c": c}
+    return add_xp(out, c, by="c_key"), starts, {"home_adv": ha, "non_league": nl, "cup_factor": lam, "draw_c": c}
 
 
 # --- checks -------------------------------------------------------------------------------------------
@@ -141,10 +180,32 @@ def cup_bias(m: pd.DataFrame) -> pd.DataFrame:
                       _summary(d.assign(era="all"), ["comp", "era"], "shortfall")]).sort_index()
 
 
+def cup_bias_bins(m: pd.DataFrame, starts: pd.DataFrame) -> pd.DataFrame:
+    """Leftover cup bias after the cup factor: favourite's Points shortfall per competition, by the favourite's
+    expected score and by how many tiers above the underdog it plays (ADR 0006)."""
+    cup = m[m.comp.ne("league") & ~m.home_nl.astype(bool) & ~m.away_nl.astype(bool)]
+    tier = starts.set_index(["season", "club"]).tier
+    th = tier.reindex(pd.MultiIndex.from_arrays([cup.season, cup.home_team])).to_numpy()
+    ta = tier.reindex(pd.MultiIndex.from_arrays([cup.season, cup.away_team])).to_numpy()
+    fav_home = (cup.w_roll >= 0.5).to_numpy()
+    gf = np.where(fav_home, cup.home_goals, cup.away_goals)
+    ga = np.where(fav_home, cup.away_goals, cup.home_goals)
+    pts = np.where(gf > ga, 3, np.where(gf == ga, 1, 0))
+    w = np.where(fav_home, cup.w_roll, 1 - cup.w_roll)
+    gap = np.where(fav_home, ta - th, th - ta)  # tiers the favourite plays above the underdog
+    d = pd.DataFrame({"comp": cup.comp.to_numpy(), "shortfall": np.where(fav_home, cup.xp_h, cup.xp_a) - pts,
+                      "w_fav": pd.cut(w, [0.5, 0.6, 0.8, 1.0], right=False, labels=["<0.6", "0.6-0.8", ">=0.8"]).astype(str),
+                      "tier_gap": np.select([gap <= 0, gap == 1], ["<=0", "1"], "2+")})
+    return pd.concat([_summary(d.assign(by="w_fav " + d.w_fav), ["comp", "by"], "shortfall"),
+                      _summary(d.assign(by="tier_gap " + d.tier_gap), ["comp", "by"], "shortfall")]).sort_index()
+
+
 def non_league_fit(m: pd.DataFrame, k: dict) -> pd.DataFrame:
-    """League side's Points shortfall v the fixed non-league rating, by era: zero overall by construction."""
+    """League side's Points shortfall v the fixed non-league rating, by era: zero in each era by construction."""
     one, r, ha, pts = _v_non_league(m, k["home_adv"])
-    sf = _shortfall(expected_score(r - k["non_league"] + ha), one.c_key.map(k["draw_c"]).to_numpy(), pts)
+    nl = one.season.map(era).map(k["non_league"]).to_numpy()
+    lam = one.comp.map(k["cup_factor"]).fillna(1.0).to_numpy()
+    sf = _shortfall(expected_score(lam * (r - nl) + ha), one.c_key.map(k["draw_c"]).to_numpy(), pts)
     d = pd.DataFrame({"era": one.season.map(era), "shortfall": sf})
     return pd.concat([_summary(d, "era", "shortfall"), _summary(d.assign(era="all"), "era", "shortfall")])
 
@@ -196,11 +257,13 @@ def matchup_variance_ci(rows: pd.DataFrame, reps: int = 1000, seed: int = 0) -> 
 def report(m: pd.DataFrame, starts: pd.DataFrame, k: dict, rows: pd.DataFrame) -> None:
     pd.set_option("display.width", 160, "display.max_rows", 200)
     print("\nhome advantage by era:", {e: round(v, 1) for e, v in k["home_adv"].items()})
-    print(f"non-league rating: {k['non_league']:.1f}")
+    print("non-league rating by era:", {e: round(v, 1) for e, v in k["non_league"].items()})
+    print("cup factor:", {c: round(v, 3) for c, v in k["cup_factor"].items()})
     c = pd.Series(k["draw_c"])
     print("\ndraw constant c:\n", c.round(3).to_string())
     print("\nfirst-season bias (PPG, frozen pre-season ratings):\n", first_season_bias(m, starts, k).round(3).to_string())
     print("\ncup bias (favourite's Points shortfall per Meeting):\n", cup_bias(m).round(3).to_string())
+    print("\nleftover cup bias by favourite's expected score and tier gap:\n", cup_bias_bins(m, starts).round(3).to_string())
     print("\nnon-league fit (league side's Points shortfall per Meeting):\n", non_league_fit(m, k).round(3).to_string())
     print("\nodds benchmark, 2000-01 on:\n", odds_benchmark(m, k["draw_c"]).round(4).to_string())
     v = matchup_variance_ci(rows)
